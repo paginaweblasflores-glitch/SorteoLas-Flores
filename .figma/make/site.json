@@ -1,5 +1,10 @@
 {
-  "description": "Enables restaurant customers to enter daily location-verified prize draws via QR code while providing admins with tools to manage participants and winners.",
+  "title": "Sorteos Las Flores · Participa y gana",
+  "description": "Llena tus datos en un minuto y participa en los sorteos de Restaurante Las Flores y Hotel Umaru.",
+  "language": "es",
+  "openGraph": {
+    "image": "https://sorteo-las-flores.vercel.app/marca/apple-touch-icon.png"
+  },
   "robots": {
     "index": false
   },
