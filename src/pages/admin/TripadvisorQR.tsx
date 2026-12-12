@@ -6,6 +6,76 @@ type SlotIndex = 0 | 1;
 type SaveStatus = { tone: 'ok' | 'error'; text: string } | null;
 type TripadvisorField = 'tripadvisorName' | 'tripadvisorUrl';
 
+function brandForName(name: string) {
+  const normalized = name.toLocaleLowerCase();
+  if (normalized.includes('umaru')) {
+    return { color: '#bd8048', logo: '/umaru-color.png', type: 'umaru' as const };
+  }
+  if (normalized.includes('flores')) {
+    return { color: '#2d4a31', logo: '/marca/logo-circular.webp', type: 'flores' as const };
+  }
+  return { color: '#1c1917', logo: '', type: 'other' as const };
+}
+
+function loadImage(src: string) {
+  return new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error('No se pudo cargar el logo del negocio.'));
+    image.src = src;
+  });
+}
+
+async function createBrandedQr(url: string, businessName: string) {
+  const brand = brandForName(businessName);
+  const qrDataUrl = await QRCode.toDataURL(url, {
+    width: 560,
+    margin: 2,
+    errorCorrectionLevel: 'H',
+    color: { dark: brand.color, light: '#ffffff' },
+  });
+  if (!brand.logo) return qrDataUrl;
+
+  const [qrImage, logo] = await Promise.all([loadImage(qrDataUrl), loadImage(brand.logo)]);
+  const canvas = document.createElement('canvas');
+  canvas.width = 560;
+  canvas.height = 560;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('No se pudo preparar la imagen del código QR.');
+
+  context.drawImage(qrImage, 0, 0, canvas.width, canvas.height);
+  const badgeSize = 148;
+  const badgeX = (canvas.width - badgeSize) / 2;
+  const badgeY = (canvas.height - badgeSize) / 2;
+  context.beginPath();
+  context.arc(canvas.width / 2, canvas.height / 2, badgeSize / 2, 0, Math.PI * 2);
+  context.fillStyle = '#ffffff';
+  context.fill();
+
+  if (brand.type === 'umaru') {
+    const sourceX = logo.naturalWidth * 0.27;
+    const sourceY = 0;
+    const sourceWidth = logo.naturalWidth * 0.48;
+    const sourceHeight = logo.naturalHeight * 0.64;
+    const eagleSize = 104;
+    context.drawImage(
+      logo,
+      sourceX,
+      sourceY,
+      sourceWidth,
+      sourceHeight,
+      (canvas.width - eagleSize) / 2,
+      (canvas.height - eagleSize) / 2,
+      eagleSize,
+      eagleSize,
+    );
+  } else {
+    context.drawImage(logo, badgeX + 3, badgeY + 3, badgeSize - 6, badgeSize - 6);
+  }
+
+  return canvas.toDataURL('image/png');
+}
+
 function getUrlError(value: string) {
   if (!value) return '';
   try {
@@ -18,6 +88,7 @@ function getUrlError(value: string) {
 
 function QrCard({
   business,
+  savedBusiness,
   index,
   dirty,
   saving,
@@ -28,6 +99,7 @@ function QrCard({
   onDiscard,
 }: {
   business: Business;
+  savedBusiness: Business;
   index: SlotIndex;
   dirty: boolean;
   saving: boolean;
@@ -39,9 +111,10 @@ function QrCard({
 }) {
   const [qr, setQr] = useState('');
   const [generationError, setGenerationError] = useState('');
-  const url = business.tripadvisorUrl.trim();
+  const url = savedBusiness.tripadvisorUrl.trim();
   const urlError = getUrlError(url);
   const label = business.tripadvisorName.trim() || `QR Tipadvisor ${index + 1}`;
+  const savedLabel = savedBusiness.tripadvisorName.trim() || `QR Tipadvisor ${index + 1}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -49,12 +122,7 @@ function QrCard({
     setGenerationError('');
     if (!url || urlError) return () => { cancelled = true; };
 
-    QRCode.toDataURL(url, {
-      width: 560,
-      margin: 2,
-      errorCorrectionLevel: 'H',
-      color: { dark: '#1c1917', light: '#ffffff' },
-    })
+    createBrandedQr(url, savedLabel)
       .then((dataUrl) => {
         if (!cancelled) setQr(dataUrl);
       })
@@ -63,7 +131,7 @@ function QrCard({
       });
 
     return () => { cancelled = true; };
-  }, [url, urlError]);
+  }, [url, urlError, savedLabel]);
 
   return (
     <section className="flex flex-col rounded-2xl border" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
@@ -141,11 +209,11 @@ function QrCard({
         <div className="flex flex-1 flex-col items-center justify-center gap-4 rounded-xl p-5" style={{ background: 'var(--color-admin-bg)' }}>
           {qr ? (
             <>
-              <img src={qr} alt={`Código QR de ${label}`} className="h-52 w-52 rounded-lg bg-white p-2" />
+              <img src={qr} alt={`Código QR de ${savedLabel}`} className="h-52 w-52 rounded-lg bg-white p-2" />
               <div className="flex flex-wrap justify-center gap-2">
                 <a
                   href={qr}
-                  download={`qr-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`}
+                  download={`qr-${savedLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`}
                   className="rounded-lg px-4 py-2 text-sm font-semibold"
                   style={{ background: 'var(--color-admin-primary)', color: '#fffaf8' }}
                 >
@@ -264,6 +332,7 @@ export default function AdminTripadvisorQR() {
           <QrCard
             key={index}
             business={businesses[index]}
+            savedBusiness={saved[index]}
             index={index}
             dirty={
               businesses[index].tripadvisorName !== saved[index].tripadvisorName
