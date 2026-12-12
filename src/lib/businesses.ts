@@ -20,6 +20,8 @@ export type Business = {
   facebook: string;
   instagram: string;
   tiktok: string;
+  tripadvisorName: string;
+  tripadvisorUrl: string;
   /** Coordenadas del local (texto decimal) y radio en metros para los sorteos "solo en el local". */
   lat: string;
   lng: string;
@@ -45,6 +47,8 @@ export const DEFAULT_BUSINESSES: [Business, Business] = [
     facebook: 'https://www.facebook.com/restaurantelasfloressac',
     instagram: 'https://www.instagram.com/restaurantelasflores/',
     tiktok: 'https://www.tiktok.com/@lasfloresayacucho',
+    tripadvisorName: '',
+    tripadvisorUrl: '',
     lat: '',
     lng: '',
     radius: '300',
@@ -61,6 +65,8 @@ export const DEFAULT_BUSINESSES: [Business, Business] = [
     facebook: 'https://www.facebook.com/Umaruhotel',
     instagram: 'https://www.instagram.com/umaruhotel/',
     tiktok: '',
+    tripadvisorName: '',
+    tripadvisorUrl: '',
     lat: '',
     lng: '',
     radius: '500',
@@ -84,6 +90,10 @@ function normalize(saved: unknown): [Business, Business] {
     for (const field of TEXT_FIELDS) {
       const value = record[field];
       if (typeof value === 'string' && value.trim()) target[field] = value;
+    }
+    for (const field of ['tripadvisorName', 'tripadvisorUrl'] as const) {
+      const value = record[field];
+      if (typeof value === 'string') target[field] = value;
     }
   }
   return result;
