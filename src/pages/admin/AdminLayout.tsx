@@ -6,6 +6,7 @@ import AdminSorteos from './SorteosAdmin';
 import AdminUbicacion from './Ubicacion';
 import AdminReportes from './Reportes';
 import AdminQR from './QRConfig';
+import AdminTripadvisorQR from './TripadvisorQR';
 
 type NavLeaf = { id: string; label: string };
 type NavModule = { id: string; label: string; icon: React.ReactNode; children?: NavLeaf[] };
@@ -32,6 +33,7 @@ const NAV: NavModule[] = [
     children: [
       { id: 'ubicacion', label: 'Datos de los negocios' },
       { id: 'qr', label: 'QR de Google Maps' },
+      { id: 'qr-tripadvisor', label: 'QR Tipadvisor' },
     ],
   },
   { id: 'reportes', label: 'Reportes', icon: icon(<><path d="M5 19V10" /><path d="M12 19V5" /><path d="M19 19v-6" /></>) },
@@ -45,6 +47,7 @@ const PAGES: Record<string, (nav: PageNav) => React.ReactNode> = {
   'sorteo-nuevo': ({ openRaffle }) => <AdminSorteos key="nuevo" mode="create" onOpenRaffle={openRaffle} />,
   ubicacion: () => <AdminUbicacion />,
   qr: () => <AdminQR />,
+  'qr-tripadvisor': () => <AdminTripadvisorQR />,
   reportes: () => <AdminReportes />,
 };
 
