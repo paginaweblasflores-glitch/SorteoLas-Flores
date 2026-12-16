@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { getLocalParticipants } from '../../data/mockData';
 import { supabase } from '../../lib/supabase';
 import BirthDateField from '../customer/BirthDateField';
@@ -92,6 +93,9 @@ export default function AdminParticipantes({ sorteoId, onCountChange }: { sorteo
     const matchDate = !filterDate || p.participacion_fecha === filterDate;
     return matchSearch && matchDate;
   });
+  const printableParticipants = [...participants].sort((a, b) =>
+    a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
+  );
 
   async function handleCopyNames() {
     const names = participants.map((participant) => `${participant.nombres} ${participant.apellidos}`).join('\n');
@@ -139,6 +143,7 @@ export default function AdminParticipantes({ sorteoId, onCountChange }: { sorteo
         <p className="text-xs" style={{ color: 'var(--color-admin-muted)' }}>{loading ? 'Cargando participantes...' : `${filtered.length} participante${filtered.length !== 1 ? 's' : ''} encontrado${filtered.length !== 1 ? 's' : ''}`}</p>
         <div className="flex gap-2">
           <button type="button" onClick={handleRefresh} aria-busy={loading} className="rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 active:scale-95" style={{ background: 'var(--color-brand-gold)', color: 'var(--color-brand-button-text)' }}>{loading ? 'Actualizando...' : 'Actualizar'}</button>
+          <button type="button" onClick={() => window.print()} disabled={loading || participants.length === 0} className="rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50" style={{ background: 'var(--color-brand-gold)', color: 'var(--color-brand-button-text)' }}>Exportar PDF</button>
           <button type="button" onClick={handleCopyNames} disabled={loading || participants.length === 0} className="rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50" style={{ background: 'var(--color-brand-gold)', color: 'var(--color-brand-bg)' }}>{copied ? 'Nombres copiados' : 'Copiar todos los nombres'}</button>
         </div>
       </div>
@@ -216,7 +221,47 @@ export default function AdminParticipantes({ sorteoId, onCountChange }: { sorteo
           }}
         />
       )}
-      <style>{`.row-action{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;color:var(--color-admin-muted);transition:background-color .15s ease,color .15s ease}.row-action:hover{background:var(--color-admin-bg);color:var(--color-admin-text)}.row-action-danger:hover{background:var(--color-admin-danger-bg);color:var(--color-admin-danger)}`}</style>
+      <style>{`
+        .row-action{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;color:var(--color-admin-muted);transition:background-color .15s ease,color .15s ease}
+        .row-action:hover{background:var(--color-admin-bg);color:var(--color-admin-text)}
+        .row-action-danger:hover{background:var(--color-admin-danger-bg);color:var(--color-admin-danger)}
+        .participant-print-list{display:none}
+        @media print{
+          @page{size:A4 portrait;margin:15mm 12mm}
+          body{margin:0!important}
+          body *{visibility:hidden!important}
+          #root{position:absolute!important;top:0!important;left:0!important;width:0!important;height:0!important;min-height:0!important;overflow:hidden!important;transform:none!important}
+          .participant-print-list,.participant-print-list *{visibility:visible!important}
+          .participant-print-list{display:block!important;position:static!important;box-sizing:border-box;width:100%;color:#111;font:12px Arial,sans-serif}
+          .participant-print-list h1{margin:0 0 4px;font-size:20px}
+          .participant-print-list>p{margin:0 0 14px;color:#444}
+          .participant-print-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8mm;align-items:start}
+          .participant-print-entry{min-width:0;padding:5px 7px;border:1px solid #bbb;break-inside:avoid;page-break-inside:avoid}
+          .participant-print-last{border:2px solid #111;background:#fff2bf!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+          .participant-print-name{font-weight:600}
+          .participant-print-phone{display:block;margin-top:2px;color:#444;font-weight:400}
+          .participant-print-marker{display:block;margin-top:3px;font-size:9px;font-weight:400;text-transform:uppercase;letter-spacing:.04em}
+        }
+      `}</style>
+      {createPortal(
+        <section className="participant-print-list" aria-hidden="true">
+          <h1>Lista de participantes</h1>
+          <p>{printableParticipants.length} participante{printableParticipants.length !== 1 ? 's' : ''}</p>
+          <div className="participant-print-columns">
+            {printableParticipants.map((participant, index) => {
+              const isLast = index === printableParticipants.length - 1;
+              return (
+                <article key={participant.id} className={`participant-print-entry${isLast ? ' participant-print-last' : ''}`}>
+                  <span className="participant-print-name">{participant.nombres} {participant.apellidos}</span>
+                  <span className="participant-print-phone">{participant.telefono}</span>
+                  {isLast && <span className="participant-print-marker">Último de esta impresión</span>}
+                </article>
+              );
+            })}
+          </div>
+        </section>,
+        document.body,
+      )}
     </div>
   );
 }
