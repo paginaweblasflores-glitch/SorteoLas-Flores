@@ -21,6 +21,8 @@ type ParticipantRow = {
   preguntas_snapshot?: Array<{ id: string; texto: string; respuesta: string | string[] | null }> | null;
 };
 
+const PRINT_PAGE_SIZE = 30;
+
 /** Fecha ISO (AAAA-MM-DD) → dd/mm/aaaa. */
 function formatBirthday(iso?: string | null) {
   const match = iso?.match(/^(\d{4})-(\d{2})-(\d{2})/);
@@ -95,6 +97,13 @@ export default function AdminParticipantes({ sorteoId, onCountChange }: { sorteo
   });
   const printableParticipants = [...participants].sort((a, b) =>
     a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
+  );
+  const printablePages = Array.from(
+    { length: Math.ceil(printableParticipants.length / PRINT_PAGE_SIZE) },
+    (_, pageIndex) => printableParticipants.slice(
+      pageIndex * PRINT_PAGE_SIZE,
+      (pageIndex + 1) * PRINT_PAGE_SIZE,
+    ),
   );
 
   async function handleCopyNames() {
@@ -232,34 +241,58 @@ export default function AdminParticipantes({ sorteoId, onCountChange }: { sorteo
           body *{visibility:hidden!important}
           #root{position:absolute!important;top:0!important;left:0!important;width:0!important;height:0!important;min-height:0!important;overflow:hidden!important;transform:none!important}
           .participant-print-list,.participant-print-list *{visibility:visible!important}
-          .participant-print-list{display:block!important;position:static!important;box-sizing:border-box;width:100%;color:#111;font:12px Arial,sans-serif}
-          .participant-print-list h1{margin:0 0 4px;font-size:20px}
-          .participant-print-list>p{margin:0 0 14px;color:#444}
-          .participant-print-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8mm;align-items:start}
-          .participant-print-entry{display:flex;min-width:0;min-height:20mm;box-sizing:border-box;flex-direction:column;justify-content:center;padding:5px 7px;border:1px solid #bbb;font-size:12pt;line-height:1.2;break-inside:avoid;page-break-inside:avoid}
+          .participant-print-list{display:flex!important;position:static!important;box-sizing:border-box;width:100%;height:267mm;flex-direction:column;color:#111;font:12px Arial,sans-serif;break-after:page;page-break-after:always}
+          .participant-print-page-last{break-after:auto!important;page-break-after:auto!important}
+          .participant-print-header{flex:none}
+          .participant-print-header h1{margin:0 0 1mm;font-size:20px;line-height:1.1}
+          .participant-print-header p{margin:0 0 2mm;color:#444}
+          .participant-print-columns{display:grid;flex:1;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:repeat(15,minmax(0,1fr));grid-auto-flow:column;column-gap:8mm;align-items:stretch}
+          .participant-print-entry{display:flex;min-width:0;min-height:0;box-sizing:border-box;flex-direction:column;justify-content:center;padding:1mm 1.5mm;border:1px solid #bbb;font-size:12pt;line-height:1;break-inside:avoid;page-break-inside:avoid}
           .participant-print-last{border:2px solid #111;background:#fff2bf!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
           .participant-print-name{font-weight:600}
           .participant-print-phone{display:block;margin-top:2px;color:#444;font-weight:400}
-          .participant-print-marker{display:block;margin-top:3px;font-size:9px;font-weight:400;text-transform:uppercase;letter-spacing:.04em}
+          .participant-print-marker{margin-left:4px;font-size:9px;font-weight:400;text-transform:uppercase;letter-spacing:.04em}
         }
       `}</style>
       {createPortal(
-        <section className="participant-print-list" aria-hidden="true">
-          <h1>Lista de participantes</h1>
-          <p>{printableParticipants.length} participante{printableParticipants.length !== 1 ? 's' : ''}</p>
-          <div className="participant-print-columns">
-            {printableParticipants.map((participant, index) => {
-              const isLast = index === printableParticipants.length - 1;
-              return (
-                <article key={participant.id} className={`participant-print-entry${isLast ? ' participant-print-last' : ''}`}>
-                  <span className="participant-print-name">{participant.nombres} {participant.apellidos}</span>
-                  <span className="participant-print-phone">{participant.telefono}</span>
-                  {isLast && <span className="participant-print-marker">Último de esta impresión</span>}
-                </article>
-              );
-            })}
-          </div>
-        </section>,
+        <>
+          {printablePages.map((pageParticipants, pageIndex) => (
+            <section
+              key={pageIndex}
+              className={`participant-print-list${pageIndex === printablePages.length - 1 ? ' participant-print-page-last' : ''}`}
+              aria-hidden="true"
+            >
+              {pageIndex === 0 && (
+                <header className="participant-print-header">
+                  <h1>Lista de participantes</h1>
+                  <p>{printableParticipants.length} participante{printableParticipants.length !== 1 ? 's' : ''}</p>
+                </header>
+              )}
+              <div
+                className="participant-print-columns"
+                style={pageParticipants.length < PRINT_PAGE_SIZE
+                  ? {
+                    gridTemplateRows: `repeat(${Math.ceil(pageParticipants.length / 2)}, 20mm)`,
+                    alignContent: 'start',
+                  }
+                  : undefined}
+              >
+                {pageParticipants.map((participant, index) => {
+                  const isLast = pageIndex * PRINT_PAGE_SIZE + index === printableParticipants.length - 1;
+                  return (
+                    <article key={participant.id} className={`participant-print-entry${isLast ? ' participant-print-last' : ''}`}>
+                      <span className="participant-print-name">{participant.nombres} {participant.apellidos}</span>
+                      <span className="participant-print-phone">
+                        {participant.telefono}
+                        {isLast && <span className="participant-print-marker">Último de esta impresión</span>}
+                      </span>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </>,
         document.body,
       )}
     </div>
