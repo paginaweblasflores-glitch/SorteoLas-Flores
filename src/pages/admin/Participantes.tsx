@@ -236,7 +236,7 @@ export default function AdminParticipantes({ sorteoId, onCountChange }: { sorteo
           .participant-print-list h1{margin:0 0 4px;font-size:20px}
           .participant-print-list>p{margin:0 0 14px;color:#444}
           .participant-print-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:8mm;align-items:start}
-          .participant-print-entry{min-width:0;padding:5px 7px;border:1px solid #bbb;break-inside:avoid;page-break-inside:avoid}
+          .participant-print-entry{display:flex;min-width:0;min-height:20mm;box-sizing:border-box;flex-direction:column;justify-content:center;padding:5px 7px;border:1px solid #bbb;font-size:12pt;line-height:1.2;break-inside:avoid;page-break-inside:avoid}
           .participant-print-last{border:2px solid #111;background:#fff2bf!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}
           .participant-print-name{font-weight:600}
           .participant-print-phone{display:block;margin-top:2px;color:#444;font-weight:400}
