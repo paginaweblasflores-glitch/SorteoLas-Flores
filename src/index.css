@@ -257,3 +257,30 @@ html {
 
 /* Selector de usuario del inicio de sesión: misma altura y radio que los demás campos del login. */
 .login-choice .choice-trigger { margin-top: 0; min-height: 48px; font-size: 15px; }
+
+/* ── Editor de sorteos ─────────────────────────────────── */
+.ed-input { background: var(--color-admin-card); border-color: #b9afa4; color: var(--color-admin-text); transition: border-color 0.15s; }
+.ed-input:hover { border-color: var(--color-admin-muted); }
+.ed-input:focus { border-color: var(--color-admin-primary); outline: 2px solid var(--color-admin-primary-border); outline-offset: 0; }
+.ed-input::placeholder { color: #7d746b; }
+.ed-input[aria-invalid='true'] { border-color: var(--color-admin-danger); }
+.ed-row { background: var(--color-admin-card); border-color: var(--color-admin-border); }
+.ed-dragging { position: relative; z-index: 1; background: var(--color-admin-primary-bg); }
+.ed-icon { color: var(--color-admin-muted); transition: background 0.15s, color 0.15s; }
+.ed-icon:hover { background: var(--color-admin-neutral-bg); color: var(--color-admin-text); }
+.ed-handle { cursor: grab; touch-action: none; }
+.ed-handle:active { cursor: grabbing; }
+.ed-add { border-color: var(--color-admin-chart-muted); color: var(--color-admin-primary-text); }
+.ed-add:hover { background: var(--color-admin-primary-bg); border-color: var(--color-admin-primary); }
+.ed-primary { background: var(--color-admin-primary); color: #fff; }
+.ed-primary:hover:not(:disabled) { background: var(--color-admin-primary-hover); }
+.ed-secondary { background: var(--color-admin-card); border-color: #cfc6bb; color: var(--color-admin-text); }
+.ed-secondary:hover:not(:disabled) { background: var(--color-admin-neutral-bg); }
+.ed-nav { border-color: var(--color-admin-border); scrollbar-width: none; }
+.ed-nav-item { background: var(--color-admin-card); border-color: var(--color-admin-border); color: var(--color-admin-text); }
+.ed-nav-item:hover { background: var(--color-admin-neutral-bg); }
+.ed-nav-item[aria-current] { background: var(--color-admin-primary-bg); border-color: var(--color-admin-primary-border); color: var(--color-admin-primary-text); }
+@media (min-width: 64rem) {
+  .ed-nav { background: var(--color-admin-card); }
+  .ed-nav-item:not([aria-current]) { border-color: transparent; }
+}
