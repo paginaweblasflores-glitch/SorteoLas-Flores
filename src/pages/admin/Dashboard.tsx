@@ -27,7 +27,8 @@ type ActivityDay = { date: string; count: number };
 type DashboardData = {
   raffles: DashboardRaffle[];
   recentParticipants: RecentParticipant[];
-  activity: ActivityDay[];
+  /** Participaciones por día de la última semana, separadas por sorteo. */
+  activityByRaffle: Record<string, ActivityDay[]>;
   totalParticipants: number;
   todayParticipants: number;
   totalWinners: number;
@@ -36,7 +37,7 @@ type DashboardData = {
 const EMPTY_DATA: DashboardData = {
   raffles: [],
   recentParticipants: [],
-  activity: [],
+  activityByRaffle: {},
   totalParticipants: 0,
   todayParticipants: 0,
   totalWinners: 0,
@@ -95,7 +96,7 @@ export default function AdminDashboard() {
       supabase.from('participantes')
         .select('id,nombres,apellidos,telefono,distrito,created_at,sorteo_id,estado')
         .order('created_at', { ascending: false }).limit(8),
-      supabase.from('participantes').select('created_at').gte('created_at', weekStart),
+      supabase.from('participantes').select('created_at,sorteo_id').gte('created_at', weekStart),
     ]);
 
     const failed = [rafflesResult, participantCountResult, todayCountResult, winnersResult, recentResult, activityResult].some((result) => result.error);
@@ -106,19 +107,19 @@ export default function AdminDashboard() {
     const raffleRows = rafflesResult.data ?? [];
     const activityCounts = new Map<string, number>();
     for (const participant of activityResult.data ?? []) {
-      const key = localDateKey(new Date(participant.created_at));
+      const key = `${participant.sorteo_id}|${localDateKey(new Date(participant.created_at))}`;
       activityCounts.set(key, (activityCounts.get(key) ?? 0) + 1);
     }
-    const activity: ActivityDay[] = Array.from({ length: 7 }, (_, index) => {
-      const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6 + index);
-      const key = localDateKey(date);
-      return { date: key, count: activityCounts.get(key) ?? 0 };
-    });
+    const weekDays = Array.from({ length: 7 }, (_, index) => localDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6 + index)));
+    const activityByRaffle: Record<string, ActivityDay[]> = Object.fromEntries(raffleRows.map((raffle) => [
+      raffle.id,
+      weekDays.map((date) => ({ date, count: activityCounts.get(`${raffle.id}|${date}`) ?? 0 })),
+    ]));
 
     setData({
       raffles: raffleRows as DashboardRaffle[],
       recentParticipants: (recentResult.data ?? []) as RecentParticipant[],
-      activity,
+      activityByRaffle,
       totalParticipants: participantCountResult.count ?? 0,
       todayParticipants: todayCountResult.count ?? 0,
       totalWinners: winnersResult.count ?? 0,
@@ -131,7 +132,10 @@ export default function AdminDashboard() {
   }, [loadDashboard, reloadKey]);
 
   const raffleNames = new Map(data.raffles.map((raffle) => [raffle.id, raffle.nombre]));
-  const maxActivity = Math.max(...data.activity.map((day) => day.count), 1);
+  // Un gráfico por sorteo: los publicados y los que tuvieron registros esta semana, del más antiguo al más nuevo.
+  const chartRaffles = data.raffles
+    .filter((raffle) => raffleStatus(raffle) === 'Publicado' || data.activityByRaffle[raffle.id]?.some((day) => day.count > 0))
+    .sort((a, b) => a.fecha_inicio.localeCompare(b.fecha_inicio));
   const activeCount = data.raffles.filter((raffle) => raffleStatus(raffle) === 'Publicado').length;
 
   return <div className="space-y-6 animate-fade-in">
@@ -219,20 +223,13 @@ export default function AdminDashboard() {
     </section>
 
     <div className="grid gap-6 xl:grid-cols-[0.8fr_1.2fr]">
-      <section className="rounded-xl border p-5" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-        <div className="mb-5"><h2 className="text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Actividad reciente</h2><p className="mt-1 text-xs" style={{ color: 'var(--color-admin-muted)' }}>Participaciones de los últimos 7 días</p></div>
-        <div className="grid grid-cols-7 items-end gap-2">
-          {data.activity.map((day) => {
-            const isToday = day.date === localDateKey(new Date());
-            const barHeight = day.count ? Math.max((day.count / maxActivity) * 82, 8) : 3;
-            return <div key={day.date} className="flex min-w-0 flex-col items-center gap-2">
-              <span className="text-xs tabular-nums" style={{ color: isToday ? 'var(--color-brand-gold-dim)' : 'var(--color-admin-muted)' }}>{day.count}</span>
-              <div className="flex h-[84px] w-full items-end"><div className="w-full rounded-t-sm" style={{ height: `${barHeight}px`, background: isToday ? 'var(--color-admin-primary)' : 'var(--color-admin-chart-muted)' }} /></div>
-              <span className="text-xs capitalize" style={{ color: 'var(--color-admin-muted)' }}>{new Date(`${day.date}T12:00:00`).toLocaleDateString('es-PE', { weekday: 'short' })}</span>
-            </div>;
-          })}
-        </div>
-      </section>
+      <div className="space-y-6">
+        {chartRaffles.map((raffle) => <ActivityChart key={raffle.id} title={raffle.nombre} days={data.activityByRaffle[raffle.id] ?? []} />)}
+        {chartRaffles.length === 0 && <section className="rounded-xl border p-5" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
+          <h2 className="text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Actividad reciente</h2>
+          <p className="mt-1 text-xs" style={{ color: 'var(--color-admin-muted)' }}>{loading ? 'Cargando actividad...' : 'No hay sorteos con actividad esta semana.'}</p>
+        </section>}
+      </div>
 
       <section className="overflow-hidden rounded-xl border" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
         <div className="border-b px-5 py-4" style={{ borderColor: 'var(--color-admin-border)' }}><h2 className="text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Últimas participaciones</h2><p className="mt-1 text-xs" style={{ color: 'var(--color-admin-muted)' }}>Registros más recientes de todos los sorteos</p></div>
@@ -261,6 +258,30 @@ export default function AdminDashboard() {
       </section>
     </div>
   </div>;
+}
+
+/** Participaciones de los últimos 7 días de un solo sorteo. */
+function ActivityChart({ title, days }: { title: string; days: ActivityDay[] }) {
+  const max = Math.max(...days.map((day) => day.count), 1);
+  const total = days.reduce((sum, day) => sum + day.count, 0);
+  const today = localDateKey(new Date());
+  return <section className="rounded-xl border p-5" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
+    <div className="mb-5">
+      <h2 className="text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>{title}</h2>
+      <p className="mt-1 text-xs" style={{ color: 'var(--color-admin-muted)' }}>Participaciones de los últimos 7 días · {total} en total</p>
+    </div>
+    <div className="grid grid-cols-7 items-end gap-2">
+      {days.map((day) => {
+        const isToday = day.date === today;
+        const barHeight = day.count ? Math.max((day.count / max) * 82, 8) : 3;
+        return <div key={day.date} className="flex min-w-0 flex-col items-center gap-2">
+          <span className="text-xs tabular-nums" style={{ color: isToday ? 'var(--color-brand-gold-dim)' : 'var(--color-admin-muted)' }}>{day.count}</span>
+          <div className="flex h-[84px] w-full items-end"><div className="w-full rounded-t-sm" style={{ height: `${barHeight}px`, background: isToday ? 'var(--color-admin-primary)' : 'var(--color-admin-chart-muted)' }} /></div>
+          <span className="text-xs capitalize" style={{ color: 'var(--color-admin-muted)' }}>{new Date(`${day.date}T12:00:00`).toLocaleDateString('es-PE', { weekday: 'short' })}</span>
+        </div>;
+      })}
+    </div>
+  </section>;
 }
 
 function Metric({ label, value, detail }: { label: string; value: string | number; detail: string }) {
