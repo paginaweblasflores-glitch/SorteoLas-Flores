@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import { registrarParticipacion } from '../../lib/registrarParticipacion';
 import { brandOf, raffleLogo, type BrandId } from '../../assets/raffleLogos';
 import BrandWordmark from '../../components/BrandWordmark';
 import EventPoster from '../../templates/EventPoster';
@@ -151,7 +152,7 @@ export default function SorteoPublico({ slug, onOpenLegal }: {
         return;
       }
     }
-    const { error: saveError } = await supabase.rpc('registrar_participacion', {
+    const saveError = await registrarParticipacion({
       p_slug: slug,
       p_nombres: persona.nombres.trim(),
       p_apellidos: persona.apellidos.trim(),
@@ -167,7 +168,9 @@ export default function SorteoPublico({ slug, onOpenLegal }: {
     });
     setSaving(false);
     if (saveError) {
-      if (saveError.code === '23505') {
+      if (saveError.code === 'sin-conexion') {
+        setError('No pudimos conectar. Revisa tu internet y vuelve a tocar «Enviar»: tus datos siguen aquí y no se registrarán dos veces.');
+      } else if (saveError.code === '23505') {
         setError('Este teléfono ya registró una participación en este sorteo.');
       } else if (saveError.message.includes('fuera del local')) {
         setError(`Este sorteo es solo para clientes que están en ${brand?.label ?? 'el local'}. Acércate al local y vuelve a intentarlo.`);
