@@ -1,10 +1,12 @@
-import { Fragment, useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import AdminParticipantes from './Participantes';
+import type { RaffleView } from './AdminLayout';
+import { BrandMark, brandColor, dateKey, DayChart, Empty, Icon, Metric, Notice, PageHeader, raffleState, shortRange, SkeletonRows, StateBadge, timeLeft, type ActivityDay } from './ui';
 
 type DashboardRaffle = {
   id: string;
   nombre: string;
+  imagen_url: string | null;
   fecha_inicio: string;
   fecha_fin: string;
   estado: 'activo' | 'pendiente' | 'finalizado';
@@ -22,59 +24,43 @@ type RecentParticipant = {
   estado: 'activo' | 'ganador' | 'descalificado';
 };
 
-type ActivityDay = { date: string; count: number };
-
 type DashboardData = {
   raffles: DashboardRaffle[];
   recentParticipants: RecentParticipant[];
   /** Participaciones por día de la última semana, separadas por sorteo. */
   activityByRaffle: Record<string, ActivityDay[]>;
   totalParticipants: number;
-  todayParticipants: number;
-  totalWinners: number;
 };
 
-const EMPTY_DATA: DashboardData = {
-  raffles: [],
-  recentParticipants: [],
-  activityByRaffle: {},
-  totalParticipants: 0,
-  todayParticipants: 0,
-  totalWinners: 0,
-};
+const PAGE_SIZE = 1000;
 
-function localDateKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+/** Registros desde una fecha, por páginas: Supabase entrega como máximo 1000 filas por consulta. */
+async function fetchActivity(since: string) {
+  const rows: Array<{ created_at: string; sorteo_id: string }> = [];
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const { data, error } = await supabase!.from('participantes').select('created_at,sorteo_id').gte('created_at', since)
+      .order('created_at', { ascending: true }).order('id', { ascending: true }).range(offset, offset + PAGE_SIZE - 1);
+    if (error) return { rows, error };
+    rows.push(...(data ?? []));
+    if ((data ?? []).length < PAGE_SIZE) return { rows, error: null };
+  }
 }
 
-function formatDate(date: string) {
-  return new Date(`${date}T12:00:00`).toLocaleDateString('es-PE', {
-    day: '2-digit', month: 'short', year: 'numeric',
-  });
+/** "Hoy se registraron 23 personas, 5 más que ayer." */
+function headline(today: number, yesterday: number) {
+  const people = today === 0 ? 'Hoy todavía no hay registros' : today === 1 ? 'Hoy se registró 1 persona' : `Hoy se registraron ${today.toLocaleString('es-PE')} personas`;
+  if (today === 0) return yesterday ? `${people}. Ayer hubo ${yesterday.toLocaleString('es-PE')}.` : `${people}.`;
+  if (today === yesterday) return `${people}, igual que ayer.`;
+  return `${people}, ${Math.abs(today - yesterday).toLocaleString('es-PE')} ${today > yesterday ? 'más' : 'menos'} que en todo el día de ayer.`;
 }
 
-function raffleStatus(raffle: DashboardRaffle) {
-  if (raffle.estado === 'finalizado' || localDateKey(new Date()) > raffle.fecha_fin) return 'Finalizado';
-  if (raffle.estado === 'pendiente' || localDateKey(new Date()) < raffle.fecha_inicio) return 'Borrador';
-  return 'Publicado';
-}
-
-function statusColors(status: string) {
-  if (status === 'Publicado') return { background: 'var(--color-admin-success-bg)', color: 'var(--color-admin-success)' };
-  if (status === 'Finalizado') return { background: 'var(--color-admin-neutral-bg)', color: 'var(--color-admin-muted)' };
-  return { background: 'var(--color-admin-warning-bg)', color: 'var(--color-admin-warning)' };
-}
-
-export default function AdminDashboard() {
-  const [data, setData] = useState(EMPTY_DATA);
+export default function AdminDashboard({ onOpenRaffle, onCreate }: { onOpenRaffle: (id: string, view?: RaffleView) => void; onCreate: () => void }) {
+  const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(Boolean(supabase));
   const [error, setError] = useState('');
-  const [reloadKey, setReloadKey] = useState(0);
-  const [selectedRaffleId, setSelectedRaffleId] = useState<string | null>(null);
 
   const loadDashboard = useCallback(async () => {
     if (!supabase) {
-      setData(EMPTY_DATA);
       setError('Conecta Supabase para consultar la información real del panel.');
       setLoading(false);
       return;
@@ -83,211 +69,162 @@ export default function AdminDashboard() {
     setLoading(true);
     setError('');
     const now = new Date();
-    const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
     const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6).toISOString();
 
-    const [rafflesResult, participantCountResult, todayCountResult, winnersResult, recentResult, activityResult] = await Promise.all([
+    const [rafflesResult, participantCountResult, recentResult, activityResult] = await Promise.all([
       supabase.from('sorteos')
-        .select('id,nombre,fecha_inicio,fecha_fin,estado,participantes(count)')
+        .select('id,nombre,imagen_url,fecha_inicio,fecha_fin,estado,participantes(count)')
         .order('created_at', { ascending: false }),
       supabase.from('participantes').select('id', { count: 'exact', head: true }),
-      supabase.from('participantes').select('id', { count: 'exact', head: true }).gte('created_at', todayStart),
-      supabase.from('ganadores').select('id', { count: 'exact', head: true }),
       supabase.from('participantes')
         .select('id,nombres,apellidos,telefono,distrito,created_at,sorteo_id,estado')
         .order('created_at', { ascending: false }).limit(8),
-      supabase.from('participantes').select('created_at,sorteo_id').gte('created_at', weekStart),
+      fetchActivity(weekStart),
     ]);
 
-    const failed = [rafflesResult, participantCountResult, todayCountResult, winnersResult, recentResult, activityResult].some((result) => result.error);
-    if (failed) {
-      setError('No se pudieron cargar todos los datos. Verifica la sesión administradora y los permisos de Supabase.');
+    setLoading(false);
+    if ([rafflesResult, participantCountResult, recentResult, activityResult].some((result) => result.error)) {
+      setError('No se pudieron cargar los datos. Revisa tu conexión y pulsa «Actualizar»; si continúa, vuelve a iniciar sesión.');
+      return;
     }
 
-    const raffleRows = rafflesResult.data ?? [];
-    const activityCounts = new Map<string, number>();
-    for (const participant of activityResult.data ?? []) {
-      const key = `${participant.sorteo_id}|${localDateKey(new Date(participant.created_at))}`;
-      activityCounts.set(key, (activityCounts.get(key) ?? 0) + 1);
+    const raffles = (rafflesResult.data ?? []) as DashboardRaffle[];
+    const counts = new Map<string, number>();
+    for (const participant of activityResult.rows) {
+      const key = `${participant.sorteo_id}|${dateKey(new Date(participant.created_at))}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
     }
-    const weekDays = Array.from({ length: 7 }, (_, index) => localDateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6 + index)));
-    const activityByRaffle: Record<string, ActivityDay[]> = Object.fromEntries(raffleRows.map((raffle) => [
-      raffle.id,
-      weekDays.map((date) => ({ date, count: activityCounts.get(`${raffle.id}|${date}`) ?? 0 })),
-    ]));
+    const weekDays = Array.from({ length: 7 }, (_, index) => dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 6 + index)));
 
     setData({
-      raffles: raffleRows as DashboardRaffle[],
+      raffles,
       recentParticipants: (recentResult.data ?? []) as RecentParticipant[],
-      activityByRaffle,
+      activityByRaffle: Object.fromEntries(raffles.map((raffle) => [
+        raffle.id,
+        weekDays.map((date) => ({ date, count: counts.get(`${raffle.id}|${date}`) ?? 0 })),
+      ])),
       totalParticipants: participantCountResult.count ?? 0,
-      todayParticipants: todayCountResult.count ?? 0,
-      totalWinners: winnersResult.count ?? 0,
     });
-    setLoading(false);
   }, []);
 
-  useEffect(() => {
-    void loadDashboard();
-  }, [loadDashboard, reloadKey]);
+  useEffect(() => { void loadDashboard(); }, [loadDashboard]);
 
-  const raffleNames = new Map(data.raffles.map((raffle) => [raffle.id, raffle.nombre]));
+  const raffles = (data?.raffles ?? []).map((raffle) => ({
+    ...raffle,
+    state: raffleState(raffle.estado, raffle.fecha_inicio, raffle.fecha_fin),
+    total: raffle.participantes?.[0]?.count ?? 0,
+    days: data?.activityByRaffle[raffle.id] ?? [],
+  }));
+  const names = new Map(raffles.map((raffle) => [raffle.id, raffle.nombre]));
+  const dayTotal = (index: number) => raffles.reduce((sum, raffle) => sum + (raffle.days[index]?.count ?? 0), 0);
+  const today = dayTotal(6);
+  const week = Array.from({ length: 7 }, (_, index) => dayTotal(index)).reduce((sum, count) => sum + count, 0);
+  const published = raffles.filter((raffle) => raffle.state === 'publicado').length;
   // Un gráfico por sorteo: los publicados y los que tuvieron registros esta semana, del más antiguo al más nuevo.
-  const chartRaffles = data.raffles
-    .filter((raffle) => raffleStatus(raffle) === 'Publicado' || data.activityByRaffle[raffle.id]?.some((day) => day.count > 0))
+  const chartRaffles = raffles
+    .filter((raffle) => raffle.state === 'publicado' || raffle.days.some((day) => day.count > 0))
     .sort((a, b) => a.fecha_inicio.localeCompare(b.fecha_inicio));
-  const activeCount = data.raffles.filter((raffle) => raffleStatus(raffle) === 'Publicado').length;
 
-  return <div className="space-y-6 animate-fade-in">
-    <div className="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <p className="text-xs font-medium uppercase tracking-wider" style={{ color: 'var(--color-admin-muted)' }}>Resumen operativo</p>
-        <p className="mt-1 text-sm" style={{ color: 'var(--color-admin-muted)' }}>{new Date().toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</p>
-      </div>
-      <button type="button" onClick={() => setReloadKey((key) => key + 1)} disabled={loading} className="rounded-lg border px-3 py-2 text-xs font-semibold transition hover:bg-white disabled:opacity-50" style={{ borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}>{loading ? 'Actualizando...' : 'Actualizar datos'}</button>
-    </div>
+  return (
+    <div className="space-y-6">
+      <PageHeader title="Inicio" actions={<>
+        <button type="button" onClick={() => void loadDashboard()} disabled={loading} className="btn btn-secondary"><Icon name="refresh" />{loading ? 'Actualizando…' : 'Actualizar'}</button>
+        <button type="button" onClick={onCreate} className="btn btn-primary"><Icon name="plus" />Crear sorteo</button>
+      </>}>
+        <span className="inline-block first-letter:uppercase">{new Date().toLocaleDateString('es-PE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span>
+      </PageHeader>
 
-    {error && <p role="alert" className="rounded-lg border px-4 py-3 text-sm" style={{ background: 'var(--color-admin-danger-bg)', borderColor: 'var(--color-admin-danger-border)', color: 'var(--color-brand-error)' }}>{error}</p>}
+      {error && <Notice tone="error">{error}</Notice>}
+      {data && <p className="text-lg font-semibold leading-snug">{headline(today, dayTotal(5))}</p>}
 
-    <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-      <Metric label="Participantes hoy" value={loading ? '—' : data.todayParticipants} detail="Registros desde medianoche" />
-      <Metric label="Participantes totales" value={loading ? '—' : data.totalParticipants} detail="En todos los sorteos" />
-      <Metric label="Sorteos publicados" value={loading ? '—' : activeCount} detail={`${data.raffles.length} sorteos en total`} />
-      <Metric label="Ganadores" value={loading ? '—' : data.totalWinners} detail="Registros históricos" />
-    </section>
+      <section aria-label="Cifras principales" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <Metric strong label="Participantes" value={data?.totalParticipants} detail="En todos los sorteos" />
+        <Metric label="Hoy" value={data ? today : undefined} detail="Desde la medianoche" />
+        <Metric label="Últimos 7 días" value={data ? week : undefined} detail="Incluye hoy" />
+        <Metric label="Sorteos publicados" value={data ? published : undefined} detail={data ? `De ${raffles.length} en total` : undefined} />
+      </section>
 
-    <section className="overflow-hidden rounded-xl border" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4" style={{ borderColor: 'var(--color-admin-border)' }}>
-        <div><h2 className="text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Todos los sorteos</h2><p className="mt-1 text-xs" style={{ color: 'var(--color-admin-muted)' }}>Listado completo de sorteos registrados en el sistema</p></div>
-        <span className="rounded-md px-2.5 py-1 text-xs font-semibold" style={{ background: 'var(--color-admin-bg)', color: 'var(--color-admin-muted)' }}>{data.raffles.length} en total</span>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[700px] text-sm">
-          <thead><tr style={{ background: 'var(--color-admin-bg)' }}>{['Sorteo', 'Estado', 'Vigencia', 'Participantes'].map((heading) => <th key={heading} className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--color-admin-muted)' }}>{heading}</th>)}</tr></thead>
-          <tbody>
-            {loading && <tr><td colSpan={4} className="px-5 py-9 text-center text-sm" style={{ color: 'var(--color-admin-muted)' }}>Cargando sorteos...</td></tr>}
-            {!loading && data.raffles.length === 0 && <tr><td colSpan={4} className="px-5 py-9 text-center text-sm" style={{ color: 'var(--color-admin-muted)' }}>No hay sorteos registrados.</td></tr>}
-            {!loading && data.raffles.map((raffle) => {
-              const status = raffleStatus(raffle);
-              const colors = statusColors(status);
-              const count = raffle.participantes?.[0]?.count ?? 0;
-              const isSelected = selectedRaffleId === raffle.id;
-              return <Fragment key={raffle.id}>
-                <tr
-                  onClick={() => setSelectedRaffleId(isSelected ? null : raffle.id)}
-                  aria-label={`Ver participantes de ${raffle.nombre}`}
-                  aria-expanded={isSelected}
-                  className="cursor-pointer border-t transition-colors hover:bg-[var(--color-admin-bg)]"
-                  style={{ borderColor: 'var(--color-admin-border)' }}
-                >
-                  <td className="px-5 py-3.5 font-medium" style={{ color: 'var(--color-admin-text)' }}>
-                    <button
-                      type="button"
-                      aria-expanded={isSelected}
-                      aria-controls={`raffle-participants-${raffle.id}`}
-                      onClick={(event) => { event.stopPropagation(); setSelectedRaffleId(isSelected ? null : raffle.id); }}
-                      className="text-left hover:underline"
-                    >
-                      {raffle.nombre}
-                    </button>
-                  </td>
-                  <td className="px-5 py-3.5"><span className="rounded-full px-2.5 py-1 text-xs font-semibold" style={colors}>{status}</span></td>
-                  <td className="px-5 py-3.5 whitespace-nowrap text-xs" style={{ color: 'var(--color-admin-muted)' }}>{formatDate(raffle.fecha_inicio)} – {formatDate(raffle.fecha_fin)}</td>
-                  <td className="px-5 py-3.5 tabular-nums" style={{ color: 'var(--color-admin-text)' }}>{count}</td>
-                </tr>
-                {isSelected && <tr id={`raffle-participants-${raffle.id}`} className="border-t" style={{ borderColor: 'var(--color-admin-border)' }}>
-                  <td colSpan={4} className="px-5 py-5">
-                    <section className="space-y-4">
-                      <div>
-                        <h3 className="text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Participantes · {raffle.nombre}</h3>
-                        <p className="mt-1 text-xs" style={{ color: 'var(--color-admin-muted)' }}>Esta lista y la copia corresponden únicamente a este sorteo.</p>
-                      </div>
-                      <AdminParticipantes
-                        key={raffle.id}
-                        sorteoId={raffle.id}
-                        onCountChange={(delta) => setData((current) => ({
-                          ...current,
-                          raffles: current.raffles.map((item) => item.id === raffle.id
-                            ? { ...item, participantes: [{ count: Math.max(0, (item.participantes[0]?.count ?? 0) + delta) }] }
-                            : item),
-                        }))}
-                      />
-                    </section>
-                  </td>
-                </tr>}
-              </Fragment>;
-            })}
-          </tbody>
-        </table>
-      </div>
-    </section>
+      <section className="card overflow-hidden">
+        <div className="card-head"><h2>Sorteos</h2></div>
+        {!data ? (loading ? <SkeletonRows rows={3} /> : <Empty>No hay datos para mostrar.</Empty>)
+          : raffles.length === 0 ? <Empty action={<button type="button" onClick={onCreate} className="btn btn-primary"><Icon name="plus" />Crear sorteo</button>}>Todavía no hay sorteos. Crea el primero para empezar a recibir participantes.</Empty>
+          : (
+            <table className="tbl">
+              <thead><tr>
+                <th>Sorteo</th><th className="max-md:hidden">Estado</th><th className="max-md:hidden">Fechas</th><th className="num max-sm:hidden">Hoy</th><th className="num">Participantes</th><th className="w-10"><span className="sr-only">Abrir</span></th>
+              </tr></thead>
+              <tbody>
+                {raffles.map((raffle) => (
+                  <tr key={raffle.id} onClick={() => onOpenRaffle(raffle.id)} className="tbl-link">
+                    <td>
+                      <span className="flex items-center gap-3">
+                        <BrandMark imagenUrl={raffle.imagen_url} className="h-10 w-14 max-sm:hidden" />
+                        <span className="min-w-0">
+                          <button type="button" onClick={(event) => { event.stopPropagation(); onOpenRaffle(raffle.id); }} className="text-left font-semibold">{raffle.nombre}</button>
+                          <span className="mt-1 block md:hidden"><StateBadge state={raffle.state} /></span>
+                        </span>
+                      </span>
+                    </td>
+                    <td className="max-md:hidden"><StateBadge state={raffle.state} /></td>
+                    <td className="whitespace-nowrap max-md:hidden">{shortRange(raffle.fecha_inicio, raffle.fecha_fin)}<span className="note block text-xs">{timeLeft(raffle.state, raffle.fecha_inicio, raffle.fecha_fin)}</span></td>
+                    <td className="num max-sm:hidden">{raffle.days[6]?.count ? raffle.days[6].count.toLocaleString('es-PE') : '—'}</td>
+                    <td className="num"><button type="button" onClick={(event) => { event.stopPropagation(); onOpenRaffle(raffle.id, 'participantes'); }} aria-label={`Ver los ${raffle.total} participantes de ${raffle.nombre}`} title="Ver participantes" className="link font-semibold">{raffle.total.toLocaleString('es-PE')}</button></td>
+                    <td className="note !pl-0"><Icon name="next" /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+      </section>
 
-    <div className="grid gap-6 xl:grid-cols-[0.8fr_1.2fr]">
-      <div className="space-y-6">
-        {chartRaffles.map((raffle) => <ActivityChart key={raffle.id} title={raffle.nombre} days={data.activityByRaffle[raffle.id] ?? []} />)}
-        {chartRaffles.length === 0 && <section className="rounded-xl border p-5" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-          <h2 className="text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Actividad reciente</h2>
-          <p className="mt-1 text-xs" style={{ color: 'var(--color-admin-muted)' }}>{loading ? 'Cargando actividad...' : 'No hay sorteos con actividad esta semana.'}</p>
-        </section>}
-      </div>
-
-      <section className="overflow-hidden rounded-xl border" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-        <div className="border-b px-5 py-4" style={{ borderColor: 'var(--color-admin-border)' }}><h2 className="text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Últimas participaciones</h2><p className="mt-1 text-xs" style={{ color: 'var(--color-admin-muted)' }}>Registros más recientes de todos los sorteos</p></div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[620px] text-sm">
-            <thead><tr style={{ background: 'var(--color-admin-bg)' }}>{['Participante', 'Sorteo', 'Fecha y hora', 'Estado'].map((heading) => <th key={heading} className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide" style={{ color: 'var(--color-admin-muted)' }}>{heading}</th>)}</tr></thead>
-            <tbody>
-              {loading && <tr><td colSpan={4} className="px-5 py-8 text-center text-sm" style={{ color: 'var(--color-admin-muted)' }}>Cargando participaciones...</td></tr>}
-              {!loading && data.recentParticipants.length === 0 && <tr><td colSpan={4} className="px-5 py-8 text-center text-sm" style={{ color: 'var(--color-admin-muted)' }}>Todavía no hay participaciones.</td></tr>}
-              {!loading && data.recentParticipants.map((participant) => {
-                const colors = participant.estado === 'ganador'
-                  ? { background: 'var(--color-admin-warning-bg)', color: 'var(--color-admin-warning)' }
-                  : participant.estado === 'descalificado'
-                    ? { background: 'var(--color-admin-danger-bg)', color: 'var(--color-brand-error)' }
-                    : { background: 'var(--color-admin-success-bg)', color: 'var(--color-admin-success)' };
-                return <tr key={participant.id} className="border-t" style={{ borderColor: 'var(--color-admin-border)' }}>
-                  <td className="px-5 py-3"><p className="font-medium" style={{ color: 'var(--color-admin-text)' }}>{participant.nombres} {participant.apellidos}</p><p className="mt-0.5 text-xs" style={{ color: 'var(--color-admin-muted)' }}>{participant.telefono}{participant.distrito ? ` · ${participant.distrito}` : ''}</p></td>
-                  <td className="px-5 py-3 text-xs" style={{ color: 'var(--color-admin-muted)' }}>{raffleNames.get(participant.sorteo_id) ?? 'Sorteo'}</td>
-                  <td className="px-5 py-3 whitespace-nowrap text-xs" style={{ color: 'var(--color-admin-muted)' }}>{new Date(participant.created_at).toLocaleString('es-PE', { dateStyle: 'short', timeStyle: 'short' })}</td>
-                  <td className="px-5 py-3"><span className="rounded-full px-2 py-1 text-xs font-semibold" style={colors}>{participant.estado === 'ganador' ? 'Ganador' : participant.estado === 'descalificado' ? 'Descalificado' : 'Activo'}</span></td>
-                </tr>;
-              })}
-            </tbody>
-          </table>
+      {chartRaffles.length > 0 && (
+        <div className="grid gap-4 lg:grid-cols-2 lg:gap-6">
+          {chartRaffles.map((raffle) => {
+            const total = raffle.days.reduce((sum, day) => sum + day.count, 0);
+            return (
+              <section key={raffle.id} className="card p-5">
+                <h2 className="text-base font-bold leading-snug">{raffle.nombre}</h2>
+                <p className="note mb-5 mt-0.5 text-sm">{total.toLocaleString('es-PE')} {total === 1 ? 'participante' : 'participantes'} en los últimos 7 días</p>
+                <DayChart days={raffle.days} color={brandColor(raffle.imagen_url)} label={`Participantes por día de ${raffle.nombre}`} />
+              </section>
+            );
+          })}
         </div>
+      )}
+
+      <section className="card overflow-hidden">
+        <div className="card-head"><h2>Últimos registros</h2></div>
+        {!data ? (loading ? <SkeletonRows /> : <Empty>No hay datos para mostrar.</Empty>)
+          : data.recentParticipants.length === 0 ? <Empty>Aquí aparecerán las personas que se registren en los sorteos.</Empty>
+          : (
+            <table className="tbl">
+              <thead><tr><th>Participante</th><th className="max-md:hidden">Celular</th><th className="max-sm:hidden">Sorteo</th><th className="num">Registro</th></tr></thead>
+              <tbody>
+                {data.recentParticipants.map((participant) => (
+                  <tr key={participant.id}>
+                    <td>
+                      <span className="font-semibold">{participant.nombres} {participant.apellidos}</span>
+                      {participant.estado !== 'activo' && <span className={`badge ml-2 ${participant.estado === 'ganador' ? 'badge-borrador' : 'badge-finalizado'}`}>{participant.estado === 'ganador' ? 'Ganador' : 'Descalificado'}</span>}
+                      <span className="note block text-xs">{participant.distrito || 'Sin distrito'}</span>
+                      <span className="note block text-xs sm:hidden">{names.get(participant.sorteo_id)}</span>
+                    </td>
+                    <td className="tabular-nums max-md:hidden">{participant.telefono}</td>
+                    <td className="max-sm:hidden">{names.get(participant.sorteo_id) ?? 'Sorteo'}</td>
+                    <td className="num whitespace-nowrap">{relativeDay(participant.created_at)}<span className="note block text-xs">{new Date(participant.created_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
       </section>
     </div>
-  </div>;
+  );
 }
 
-/** Participaciones de los últimos 7 días de un solo sorteo. */
-function ActivityChart({ title, days }: { title: string; days: ActivityDay[] }) {
-  const max = Math.max(...days.map((day) => day.count), 1);
-  const total = days.reduce((sum, day) => sum + day.count, 0);
-  const today = localDateKey(new Date());
-  return <section className="rounded-xl border p-5" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-    <div className="mb-5">
-      <h2 className="text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>{title}</h2>
-      <p className="mt-1 text-xs" style={{ color: 'var(--color-admin-muted)' }}>Participaciones de los últimos 7 días · {total} en total</p>
-    </div>
-    <div className="grid grid-cols-7 items-end gap-2">
-      {days.map((day) => {
-        const isToday = day.date === today;
-        const barHeight = day.count ? Math.max((day.count / max) * 82, 8) : 3;
-        return <div key={day.date} className="flex min-w-0 flex-col items-center gap-2">
-          <span className="text-xs tabular-nums" style={{ color: isToday ? 'var(--color-brand-gold-dim)' : 'var(--color-admin-muted)' }}>{day.count}</span>
-          <div className="flex h-[84px] w-full items-end"><div className="w-full rounded-t-sm" style={{ height: `${barHeight}px`, background: isToday ? 'var(--color-admin-primary)' : 'var(--color-admin-chart-muted)' }} /></div>
-          <span className="text-xs capitalize" style={{ color: 'var(--color-admin-muted)' }}>{new Date(`${day.date}T12:00:00`).toLocaleDateString('es-PE', { weekday: 'short' })}</span>
-        </div>;
-      })}
-    </div>
-  </section>;
-}
-
-function Metric({ label, value, detail }: { label: string; value: string | number; detail: string }) {
-  return <article className="rounded-xl border px-4 py-4 sm:px-5" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-    <p className="text-xs font-medium" style={{ color: 'var(--color-admin-muted)' }}>{label}</p>
-    <p className="mt-3 text-2xl font-semibold tabular-nums" style={{ color: 'var(--color-admin-text)' }}>{value}</p>
-    <p className="mt-1 text-xs" style={{ color: 'var(--color-admin-muted)' }}>{detail}</p>
-  </article>;
+function relativeDay(iso: string) {
+  const date = new Date(iso);
+  const now = new Date();
+  if (dateKey(date) === dateKey(now)) return 'Hoy';
+  if (dateKey(date) === dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))) return 'Ayer';
+  return date.toLocaleDateString('es-PE', { day: 'numeric', month: 'short' }).replace('.', '');
 }

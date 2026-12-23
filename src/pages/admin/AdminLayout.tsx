@@ -1,73 +1,54 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
-import { RESTAURANT } from '../../data/mockData';
 import AdminDashboard from './Dashboard';
 import AdminSorteos from './SorteosAdmin';
 import AdminUbicacion from './Ubicacion';
 import AdminReportes from './Reportes';
 import AdminQR from './QRConfig';
 import AdminTripadvisorQR from './TripadvisorQR';
+import { guardedLeave, Icon, type IconName } from './ui';
 
-type NavLeaf = { id: string; label: string };
-type NavModule = { id: string; label: string; icon: React.ReactNode; children?: NavLeaf[] };
+type PageId = 'inicio' | 'sorteos' | 'sorteo-nuevo' | 'reportes' | 'ubicacion' | 'qr' | 'qr-tripadvisor';
+export type RaffleView = 'resumen' | 'participantes';
 
-const icon = (paths: React.ReactNode) => (
-  <svg viewBox="0 0 24 24" aria-hidden="true" className="h-[22px] w-[22px] shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{paths}</svg>
-);
-
-const NAV: NavModule[] = [
-  { id: 'inicio', label: 'Inicio', icon: icon(<><path d="M4 11.5 12 5l8 6.5" /><path d="M6 10v9h12v-9" /><path d="M10 19v-5h4v5" /></>) },
+/** Todo a un clic: los grupos solo ordenan, no se abren ni se cierran. */
+const NAV: Array<{ group?: string; items: Array<{ id: PageId; label: string; icon: IconName }> }> = [
+  { items: [{ id: 'inicio', label: 'Inicio', icon: 'home' }] },
   {
-    id: 'mod-sorteos',
-    label: 'Sorteos',
-    icon: icon(<><path d="M4 8a2 2 0 0 0 2-2h12a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H6a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4Z" /><path d="M14 7v10" strokeDasharray="2 2.2" /></>),
-    children: [
-      { id: 'sorteos', label: 'Todos los sorteos' },
-      { id: 'sorteo-nuevo', label: 'Crear sorteo' },
+    group: 'Sorteos',
+    items: [
+      { id: 'sorteos', label: 'Todos los sorteos', icon: 'ticket' },
+      { id: 'sorteo-nuevo', label: 'Crear sorteo', icon: 'plus' },
+      { id: 'reportes', label: 'Reportes', icon: 'chart' },
     ],
   },
   {
-    id: 'mod-ubicaciones',
-    label: 'Negocios',
-    icon: icon(<><path d="M4 9.5 5.5 4h13L20 9.5" /><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0" /><path d="M5.5 12v8h13v-8" /><path d="M10 20v-4.5h4V20" /></>),
-    children: [
-      { id: 'ubicacion', label: 'Datos de los negocios' },
-      { id: 'qr', label: 'QR de Google Maps' },
-      { id: 'qr-tripadvisor', label: 'QR Tipadvisor' },
+    group: 'Negocios',
+    items: [
+      { id: 'ubicacion', label: 'Datos de los negocios', icon: 'store' },
+      { id: 'qr', label: 'QR de Google Maps', icon: 'pin' },
+      { id: 'qr-tripadvisor', label: 'QR de Tripadvisor', icon: 'star' },
     ],
   },
-  { id: 'reportes', label: 'Reportes', icon: icon(<><path d="M5 19V10" /><path d="M12 19V5" /><path d="M19 19v-6" /></>) },
 ];
 
-type PageNav = { go: (pageId: string) => void; openRaffle: (raffleId: string) => void; focusRaffle: string | null };
+const COLLAPSED_KEY = 'panel-menu-plegado';
 
-const PAGES: Record<string, (nav: PageNav) => React.ReactNode> = {
-  inicio: () => <AdminDashboard />,
-  sorteos: ({ focusRaffle }) => <AdminSorteos key={`lista-${focusRaffle ?? ''}`} initialSelectedId={focusRaffle} />,
-  'sorteo-nuevo': ({ openRaffle }) => <AdminSorteos key="nuevo" mode="create" onOpenRaffle={openRaffle} />,
-  ubicacion: () => <AdminUbicacion />,
-  qr: () => <AdminQR />,
-  'qr-tripadvisor': () => <AdminTripadvisorQR />,
-  reportes: () => <AdminReportes />,
-};
-
-function moduleOf(pageId: string) {
-  return NAV.find((m) => m.id === pageId || m.children?.some((c) => c.id === pageId));
-}
-
-function pageTitle(pageId: string) {
-  const mod = moduleOf(pageId);
-  return mod?.children?.find((c) => c.id === pageId)?.label ?? mod?.label ?? '';
+function readCollapsed() {
+  try { return localStorage.getItem(COLLAPSED_KEY) === '1'; } catch { return false; }
 }
 
 export default function AdminLayout({ onExit }: { onExit: () => void }) {
-  const [active, setActive] = useState('inicio');
-  const [focusRaffle, setFocusRaffle] = useState<string | null>(null);
-  const [openModules, setOpenModules] = useState<string[]>(['mod-sorteos']);
+  const [page, setPage] = useState<PageId>('inicio');
+  const [raffle, setRaffle] = useState<{ id: string; view: RaffleView } | null>(null);
+  /** Cambia en cada navegación: al volver a pulsar "Todos los sorteos" se regresa a la lista. */
+  const [visit, setVisit] = useState(0);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [adminEmail, setAdminEmail] = useState('');
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLElement>(null);
 
   useEffect(() => {
     if (!accountOpen) return;
@@ -93,168 +74,98 @@ export default function AdminLayout({ onExit }: { onExit: () => void }) {
     return () => { cancelled = true; };
   }, []);
 
-  function go(pageId: string) {
-    setFocusRaffle(null);
-    setActive(pageId);
+  function show(next: PageId, target: typeof raffle = null) {
     setSidebarOpen(false);
+    guardedLeave(() => {
+      setPage(next);
+      setRaffle(target);
+      setVisit((count) => count + 1);
+      main.current?.scrollTo(0, 0);
+    });
+  }
+  const openRaffle = (id: string, view: RaffleView = 'resumen') => show('sorteos', { id, view });
+
+  function toggleCollapsed() {
+    setCollapsed(!collapsed);
+    try { localStorage.setItem(COLLAPSED_KEY, collapsed ? '0' : '1'); } catch { /* sin almacenamiento: solo no se recuerda */ }
   }
 
-  /** Abre un sorteo concreto en "Todos los sorteos" (por ejemplo, recién creado). */
-  function openRaffle(raffleId: string) {
-    setFocusRaffle(raffleId);
-    setActive('sorteos');
-    setOpenModules((current) => (current.includes('mod-sorteos') ? current : [...current, 'mod-sorteos']));
-  }
-
-  function toggleModule(id: string) {
-    setOpenModules((current) => (current.includes(id) ? current.filter((m) => m !== id) : [...current, id]));
-  }
-
-  const activeModule = moduleOf(active)?.id;
-  const rowClass = 'relative w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium text-left transition-colors hover:bg-[var(--color-admin-sidebar-active)] hover:text-white';
+  /** Oculta el texto cuando el menú está plegado (solo en computadora). */
+  const textClass = collapsed ? 'lg:sr-only' : '';
 
   return (
-    <div className="admin-theme flex h-screen overflow-hidden" style={{ background: 'var(--color-admin-bg)', fontFamily: 'var(--font-body)' }}>
-      {/* Overlay for mobile */}
-      {sidebarOpen && (
-        <div className="fixed inset-0 z-20 bg-black/50 lg:hidden" onClick={() => setSidebarOpen(false)} />
-      )}
+    <div className="admin-theme flex h-dvh overflow-hidden" style={{ background: 'var(--color-admin-bg)', color: 'var(--color-admin-text)', fontFamily: 'var(--font-body)' }}>
+      {sidebarOpen && <div className="fixed inset-0 z-20 lg:hidden" style={{ background: 'rgb(31 20 23 / 0.6)' }} onClick={() => setSidebarOpen(false)} />}
 
-      {/* Sidebar */}
-      <aside
-        className={`fixed lg:static z-30 flex flex-col h-full w-56 transition-transform duration-300 ${sidebarOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
-        style={{ background: 'var(--color-admin-sidebar)', minWidth: '14rem' }}
-      >
-        {/* Brand */}
-        <div className="px-4 py-5 border-b" style={{ borderColor: 'var(--color-admin-sidebar-line)' }}>
-          <div className="flex items-center justify-center">
-            <img src="/marca/logo-circular.webp" alt="Restaurante Las Flores y Hotel Umaru" className="h-[76px] w-[76px] object-contain select-none" draggable={false} />
-          </div>
+      <aside className={`side fixed z-30 flex h-full w-64 shrink-0 flex-col transition-transform duration-200 lg:static lg:visible lg:translate-x-0 ${collapsed ? 'lg:w-[68px]' : 'lg:w-60'} ${sidebarOpen ? 'translate-x-0' : 'invisible -translate-x-full'}`}>
+        <div className={`flex items-center gap-3 px-4 pb-4 pt-5 ${collapsed ? 'lg:px-3' : ''}`}>
+          <img src="/marca/logo-circular.webp" alt="Restaurante Las Flores y Hotel Umaru" className="h-11 w-11 shrink-0 select-none rounded-full object-contain" draggable={false} />
+          <span className={`min-w-0 leading-tight ${textClass}`}>
+            <span className="block text-[15px] font-bold text-white">Panel de sorteos</span>
+            <span className="side-muted mt-0.5 block text-xs">Las Flores · Umaru</span>
+          </span>
         </div>
 
-        {/* Nav */}
-        <nav aria-label="Módulos" className="flex-1 overflow-y-auto py-3 px-2.5 space-y-0.5">
-          {NAV.map((mod) => {
-            if (!mod.children) {
-              const isActive = active === mod.id;
-              return (
-                <button
-                  key={mod.id}
-                  type="button"
-                  onClick={() => go(mod.id)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={rowClass}
-                  style={{ background: isActive ? 'var(--color-admin-sidebar-active)' : undefined, color: isActive ? '#ffffff' : 'var(--color-admin-sidebar-text)' }}
-                >
-                  {isActive && <span aria-hidden="true" className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full" style={{ background: 'var(--color-admin-rose)' }} />}
-                  {mod.icon}
-                  {mod.label}
-                </button>
-              );
-            }
-
-            const expanded = openModules.includes(mod.id);
-            const panelId = `nav-${mod.id}`;
-            return (
-              <div key={mod.id}>
-                <button
-                  type="button"
-                  onClick={() => toggleModule(mod.id)}
-                  aria-expanded={expanded}
-                  aria-controls={panelId}
-                  className={rowClass}
-                  style={{ color: activeModule === mod.id ? '#ffffff' : 'var(--color-admin-sidebar-text)' }}
-                >
-                  {mod.icon}
-                  <span className="flex-1">{mod.label}</span>
-                  <svg viewBox="0 0 24 24" aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform duration-200 ${expanded ? 'rotate-90' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--color-admin-sidebar-muted)' }}><path d="m9 6 6 6-6 6" /></svg>
-                </button>
-                {expanded && (
-                  <ul id={panelId} className="mt-0.5 mb-1.5 ml-[23px] border-l pl-2 space-y-0.5" style={{ borderColor: 'var(--color-admin-sidebar-line)' }}>
-                    {mod.children.map((child) => {
-                      const isActive = active === child.id;
-                      return (
-                        <li key={child.id}>
-                          <button
-                            type="button"
-                            onClick={() => go(child.id)}
-                            aria-current={isActive ? 'page' : undefined}
-                            className="relative w-full px-3 py-1.5 rounded-md text-[14px] text-left transition-colors hover:bg-[var(--color-admin-sidebar-active)] hover:text-white"
-                            style={{ background: isActive ? 'var(--color-admin-sidebar-active)' : undefined, color: isActive ? '#ffffff' : 'var(--color-admin-sidebar-muted)', fontWeight: isActive ? 600 : 500 }}
-                          >
-                            {isActive && <span aria-hidden="true" className="absolute -left-[9px] top-1.5 bottom-1.5 w-[2px] rounded-full" style={{ background: 'var(--color-admin-rose)' }} />}
-                            {child.label}
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </div>
-            );
-          })}
+        <nav aria-label="Menú principal" className="flex-1 overflow-y-auto overflow-x-hidden px-3 pb-3">
+          {NAV.map((section, index) => (
+            <div key={section.group ?? 'inicio'} role="group" aria-label={section.group} className={index ? 'mt-5' : 'mt-1'}>
+              {section.group && <p aria-hidden="true" className={`side-muted px-3 pb-1.5 text-xs font-semibold ${collapsed ? 'lg:hidden' : ''}`}>{section.group}</p>}
+              <ul className="space-y-0.5">
+                {section.items.map((item) => (
+                  <li key={item.id}>
+                    <button type="button" onClick={() => show(item.id)} aria-current={page === item.id ? 'page' : undefined} title={collapsed ? item.label : undefined} className="side-item">
+                      <Icon name={item.icon} className="h-5 w-5" />
+                      <span className={`truncate ${textClass}`}>{item.label}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </nav>
 
-        {/* Account */}
-        <div ref={accountRef} className="relative px-2.5 py-3 border-t" style={{ borderColor: 'var(--color-admin-sidebar-line)' }}>
-          {accountOpen && (
-            <div
-              role="menu"
-              aria-label="Opciones de la cuenta"
-              className="absolute bottom-full left-2.5 right-2.5 mb-1 rounded-xl p-1.5 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.55)]"
-              style={{ background: 'var(--color-admin-sidebar-active)', border: '1px solid #3d3632' }}
-            >
-              <button
-                role="menuitem"
-                type="button"
-                onClick={() => { setAccountOpen(false); onExit(); }}
-                className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-sm text-left transition-colors hover:bg-[#3d3632] hover:text-white"
-                style={{ color: 'var(--color-admin-sidebar-text)' }}
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3" /><path d="M10 17l-5-5 5-5" /><path d="M5 12h11" /></svg>
-                Cerrar sesión
-              </button>
-            </div>
-          )}
-          <button
-            type="button"
-            aria-haspopup="menu"
-            aria-expanded={accountOpen}
-            onClick={() => setAccountOpen((v) => !v)}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-left transition-colors hover:bg-[var(--color-admin-sidebar-active)]"
-            style={{ background: accountOpen ? 'var(--color-admin-sidebar-active)' : undefined }}
-          >
-            <span aria-hidden="true" className="w-8 h-8 shrink-0 rounded-full flex items-center justify-center text-sm font-semibold" style={{ background: 'var(--color-admin-primary)', color: '#fffaf8' }}>
-              {(adminEmail[0] ?? 'A').toUpperCase()}
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium text-white leading-tight">Administrador</span>
-              <span className="block text-xs truncate" title={adminEmail} style={{ color: 'var(--color-admin-sidebar-muted)' }}>{adminEmail || '—'}</span>
-            </span>
-            <svg viewBox="0 0 24 24" aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform ${accountOpen ? 'rotate-180' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" style={{ color: 'var(--color-admin-sidebar-muted)' }}><path d="m6 15 6-6 6 6" /></svg>
+        <div className="border-t px-3 py-3" style={{ borderColor: 'var(--color-admin-sidebar-line)' }}>
+          <button type="button" onClick={toggleCollapsed} title={collapsed ? 'Mostrar menú' : undefined} className="side-item mb-1 max-lg:hidden">
+            <Icon name="panel" className="h-5 w-5" />
+            <span className={textClass}>{collapsed ? 'Mostrar menú' : 'Ocultar menú'}</span>
           </button>
+          <div ref={accountRef} className="relative">
+            {accountOpen && (
+              <div role="menu" aria-label="Opciones de la cuenta" className="side-menu absolute bottom-full left-0 mb-2 w-52 rounded-xl border p-1.5">
+                <button role="menuitem" type="button" onClick={() => { setAccountOpen(false); guardedLeave(onExit); }} className="side-item">
+                  <Icon name="logout" />Cerrar sesión
+                </button>
+              </div>
+            )}
+            <button type="button" aria-haspopup="menu" aria-expanded={accountOpen} onClick={() => setAccountOpen((v) => !v)} className={`side-item ${collapsed ? 'lg:px-1.5' : ''}`}>
+              <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold text-white" style={{ background: 'var(--color-admin-primary)' }}>
+                {(adminEmail[0] ?? 'A').toUpperCase()}
+              </span>
+              <span className={`min-w-0 flex-1 leading-tight ${textClass}`}>
+                <span className="block text-white">Administrador</span>
+                <span className="side-muted block truncate text-xs font-normal" title={adminEmail}>{adminEmail || '—'}</span>
+              </span>
+              <Icon name="up" className={`h-4 w-4 transition-transform ${accountOpen ? 'rotate-180' : ''} ${collapsed ? 'lg:hidden' : ''}`} />
+            </button>
+          </div>
         </div>
       </aside>
 
-      {/* Main content */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
-        {/* Page content */}
-        <main className="flex-1 overflow-y-auto px-6 pb-6 pt-5 lg:pt-7">
-          <div className="mb-5 flex items-center gap-3">
-            <button
-              type="button"
-              aria-label="Abrir menú"
-              className="lg:hidden -ml-2 p-2 rounded-lg transition-colors hover:bg-[var(--color-admin-neutral-bg)]"
-              style={{ color: 'var(--color-admin-text)' }}
-              onClick={() => setSidebarOpen(true)}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
-            </button>
-            <h1 className="font-display text-2xl font-semibold" style={{ color: 'var(--color-admin-text)' }}>
-              {pageTitle(active)}
-            </h1>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="side flex h-14 shrink-0 items-center gap-2 px-3 lg:hidden">
+          <button type="button" aria-label="Abrir menú" onClick={() => setSidebarOpen(true)} className="flex h-11 w-11 items-center justify-center rounded-lg text-white"><Icon name="menu" className="h-6 w-6" /></button>
+          <span className="text-[15px] font-bold text-white">Panel de sorteos</span>
+        </div>
+        <main ref={main} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6 lg:px-8 lg:py-7">
+          <div className="mx-auto max-w-[1320px]">
+            {page === 'inicio' && <AdminDashboard onOpenRaffle={openRaffle} onCreate={() => show('sorteo-nuevo')} />}
+            {page === 'sorteos' && <AdminSorteos key={visit} initialSelectedId={raffle?.id} initialView={raffle?.view} onCreate={() => show('sorteo-nuevo')} />}
+            {page === 'sorteo-nuevo' && <AdminSorteos key={visit} mode="create" onOpenRaffle={openRaffle} />}
+            {page === 'reportes' && <AdminReportes />}
+            {page === 'ubicacion' && <AdminUbicacion />}
+            {page === 'qr' && <AdminQR />}
+            {page === 'qr-tripadvisor' && <AdminTripadvisorQR />}
           </div>
-          {PAGES[active]?.({ go, openRaffle, focusRaffle })}
         </main>
       </div>
     </div>

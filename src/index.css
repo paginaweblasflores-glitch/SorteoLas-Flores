@@ -20,34 +20,50 @@
   --color-brand-error: #e85547;
   --color-brand-success: #47e882;
 
-  /* Panel admin · paleta "Tinta y rosa" (tinta del logo, pétalo rojo, tallo verde) */
-  --color-admin-bg: #f6f3ee;
+  /* Panel admin · "Vino y tinta": el rojo del pétalo llevado a vino y la tinta del logo.
+     El peligro va en ladrillo para no confundirse con el color de los botones. */
+  --color-admin-bg: #ece7e1;
   --color-admin-card: #ffffff;
-  --color-admin-sidebar: #1c1917;
-  --color-admin-sidebar-active: #2f2926;
-  --color-admin-sidebar-text: #d9d2cb;
-  --color-admin-sidebar-muted: #9c928a;
-  --color-admin-sidebar-line: #2f2926;
-  --color-admin-text: #1c1917;
-  --color-admin-muted: #6b6259;
-  --color-admin-border: #e4ddd3;
+  --color-admin-soft: #f8f5f1;
+  --color-admin-head: #f1ebe4;
+  --color-admin-text: #21171a;
+  --color-admin-muted: #695d5b;
+  --color-admin-border: #ddd4ca;
+  --color-admin-field: #94867e;
 
-  --color-admin-primary: #b8202f;
-  --color-admin-primary-hover: #9d1a28;
-  --color-admin-primary-text: #96192a;
-  --color-admin-primary-bg: #f9e9eb;
-  --color-admin-primary-border: #efc4ca;
-  --color-admin-rose: #e0495a;
+  --color-admin-sidebar: #1f1417;
+  --color-admin-sidebar-active: #3a232a;
+  --color-admin-sidebar-text: #ddd0cf;
+  --color-admin-sidebar-muted: #a99699;
+  --color-admin-sidebar-line: #35242a;
 
-  --color-admin-success: #276b43;
-  --color-admin-success-bg: #e5f1e9;
-  --color-admin-warning: #85560a;
-  --color-admin-warning-bg: #fbf0da;
-  --color-admin-danger: #b42318;
-  --color-admin-danger-bg: #fdeceb;
-  --color-admin-danger-border: #f2bcb6;
-  --color-admin-neutral-bg: #eeeae4;
-  --color-admin-chart-muted: #9c928a;
+  --color-admin-primary: #9b1c31;
+  --color-admin-primary-hover: #7f1527;
+  --color-admin-primary-text: #8a182b;
+  --color-admin-primary-bg: #f9ecee;
+  --color-admin-primary-border: #e6bfc6;
+  --color-admin-rose: #d95a6c;
+  --color-admin-strong: #341720;
+  --color-admin-strong-muted: #d8bfc4;
+
+  /* Color de cada negocio en los gráficos */
+  --color-admin-flores: #9b1c31;
+  --color-admin-umaru: #a5672c;
+
+  --color-admin-success: #1d6a44;
+  --color-admin-success-bg: #e4f2ea;
+  --color-admin-warning: #835206;
+  --color-admin-warning-bg: #fbf0d9;
+  --color-admin-info: #35557a;
+  --color-admin-info-bg: #e8eef6;
+  --color-admin-danger: #a8350b;
+  --color-admin-danger-bg: #fdefe7;
+  --color-admin-danger-border: #efc3ab;
+  --color-admin-neutral-bg: #eee8e1;
+  --color-admin-chart-muted: #94867e;
+
+  --shadow-card: 0 1px 2px rgb(52 23 32 / 0.06), 0 6px 16px -8px rgb(52 23 32 / 0.14);
+  --shadow-float: 0 20px 48px -12px rgb(31 20 23 / 0.4);
 }
 
 /* Dentro del panel admin, los tokens de marca heredados toman la paleta nueva
@@ -62,16 +78,20 @@
   --color-brand-gold: var(--color-admin-primary);
   --color-brand-gold-light: var(--color-admin-rose);
   --color-brand-gold-dim: var(--color-admin-primary-text);
-  --color-brand-bg: #fffaf8;
-  --color-brand-button-text: #fffaf8;
+  --color-brand-bg: #ffffff;
+  --color-brand-button-text: #ffffff;
+  --color-brand-cream: var(--color-admin-text);
+  --color-brand-muted: var(--color-admin-muted);
+  --color-brand-border: var(--color-admin-field);
+  /* Una sola familia en el panel; la serif queda para las páginas de los sorteos. */
+  --font-display: var(--font-body);
   --color-brand-error: var(--color-admin-danger);
   --color-brand-success: var(--color-admin-success);
 }
 
 .admin-theme ::selection { background: var(--color-admin-primary-bg); color: var(--color-admin-text); }
 .admin-theme :focus-visible { outline: 2px solid var(--color-admin-primary); outline-offset: 2px; }
-.admin-theme ::-webkit-scrollbar-thumb { background: rgba(28, 25, 23, 0.18); }
-.admin-theme ::-webkit-scrollbar-thumb:hover { background: rgba(28, 25, 23, 0.32); }
+.admin-theme :is(input, textarea) { caret-color: var(--color-admin-primary); }
 
 *, *::before, *::after { box-sizing: border-box; }
 
@@ -92,6 +112,11 @@ html {
 ::-webkit-scrollbar-track { background: transparent; }
 ::-webkit-scrollbar-thumb { background: rgba(232, 197, 71, 0.3); border-radius: 2px; }
 ::-webkit-scrollbar-thumb:hover { background: rgba(232, 197, 71, 0.6); }
+
+.admin-theme ::-webkit-scrollbar { width: 10px; height: 10px; }
+.admin-theme ::-webkit-scrollbar-thumb { background: rgb(33 23 26 / 0.22); background-clip: content-box; border: 2px solid transparent; border-radius: 8px; }
+.admin-theme ::-webkit-scrollbar-thumb:hover { background-color: rgb(33 23 26 / 0.4); }
+.admin-theme .side ::-webkit-scrollbar-thumb { background-color: rgb(255 255 255 / 0.2); }
 
 .font-display { font-family: var(--font-display); }
 .font-body { font-family: var(--font-body); }
@@ -258,12 +283,89 @@ html {
 /* Selector de usuario del inicio de sesión: misma altura y radio que los demás campos del login. */
 .login-choice .choice-trigger { margin-top: 0; min-height: 48px; font-size: 15px; }
 
+/* ── Piezas del panel ─────────────────────────────────── */
+@layer components {
+  .card { border: 1px solid var(--color-admin-border); border-radius: 16px; background: var(--color-admin-card); box-shadow: var(--shadow-card); }
+  .card-strong { border-color: transparent; background: var(--color-admin-strong); color: #fff; }
+  .card-strong .note { color: var(--color-admin-strong-muted); }
+  .card-strong .skeleton { background-color: rgb(255 255 255 / 0.18); }
+  .card-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; }
+  .card-head h2, .card h3 { font-size: 16px; font-weight: 700; line-height: 1.4; }
+  .modal { box-shadow: var(--shadow-float); color: var(--color-admin-text); }
+  .note { color: var(--color-admin-muted); }
+  .link { color: var(--color-admin-primary-text); text-decoration: underline; text-decoration-color: var(--color-admin-primary-border); text-underline-offset: 4px; }
+  .link:hover { text-decoration-color: currentColor; }
+
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 8px 16px; border: 1px solid transparent; border-radius: 10px; font-size: 14px; font-weight: 600; line-height: 1.3; white-space: nowrap; transition: background-color 0.15s, border-color 0.15s, color 0.15s; }
+  .btn:disabled, .btn[aria-disabled='true'] { opacity: 0.5; cursor: not-allowed; }
+  .btn-primary { background: var(--color-admin-primary); color: #fff; }
+  .btn-primary:hover:not(:disabled) { background: var(--color-admin-primary-hover); }
+  .btn-secondary { border-color: #cbbfb4; background: var(--color-admin-card); color: var(--color-admin-text); }
+  .btn-secondary:hover:not(:disabled) { border-color: var(--color-admin-field); background: var(--color-admin-soft); }
+  .btn-danger { background: var(--color-admin-danger); color: #fff; }
+  .btn-danger:hover:not(:disabled) { background: #8a2a07; }
+  .btn-danger-quiet { border-color: var(--color-admin-danger-border); color: var(--color-admin-danger); }
+  .btn-danger-quiet:hover:not(:disabled) { background: var(--color-admin-danger-bg); }
+  .icon-btn { display: grid; place-items: center; width: 40px; height: 40px; flex-shrink: 0; border-radius: 10px; color: var(--color-admin-muted); transition: background-color 0.15s, color 0.15s; }
+  .icon-btn:hover { background: var(--color-admin-neutral-bg); color: var(--color-admin-text); }
+  .icon-btn-danger:hover { background: var(--color-admin-danger-bg); color: var(--color-admin-danger); }
+
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; line-height: 1.4; white-space: nowrap; }
+  .badge-publicado { background: var(--color-admin-success-bg); color: var(--color-admin-success); }
+  .badge-programado { background: var(--color-admin-info-bg); color: var(--color-admin-info); }
+  .badge-borrador { background: var(--color-admin-warning-bg); color: var(--color-admin-warning); }
+  .badge-finalizado { background: var(--color-admin-neutral-bg); color: var(--color-admin-muted); }
+
+  .notice { padding: 12px 16px; border: 1px solid; border-radius: 12px; font-size: 14px; font-weight: 500; }
+  .notice-ok { border-color: #bcdcc9; background: var(--color-admin-success-bg); color: var(--color-admin-success); }
+  .notice-error { border-color: var(--color-admin-danger-border); background: var(--color-admin-danger-bg); color: var(--color-admin-danger); }
+  .notice-info { border-color: #c5d3e4; background: var(--color-admin-info-bg); color: var(--color-admin-info); }
+
+  .tbl { width: 100%; font-size: 14px; }
+  .tbl th { padding: 10px 16px; border-block: 1px solid var(--color-admin-border); background: var(--color-admin-head); font-size: 13px; font-weight: 600; text-align: left; white-space: nowrap; }
+  .tbl td { padding: 12px 16px; vertical-align: middle; }
+  .tbl :is(th, td):first-child { padding-left: 20px; }
+  .tbl :is(th, td):last-child { padding-right: 20px; }
+  .tbl tbody tr + tr { border-top: 1px solid var(--color-admin-border); }
+  .tbl tbody tr { transition: background-color 0.15s; }
+  .tbl tbody tr:hover { background: var(--color-admin-soft); }
+  .tbl :is(th, td).num { text-align: right; font-variant-numeric: lining-nums tabular-nums; }
+  .tbl-link { cursor: pointer; }
+
+  .tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid #cfc4b9; scrollbar-width: none; }
+  .tab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: -1px; padding: 8px 14px; border-bottom: 2px solid transparent; color: var(--color-admin-muted); font-size: 15px; font-weight: 600; white-space: nowrap; transition: color 0.15s, border-color 0.15s; }
+  .tab:hover { color: var(--color-admin-text); }
+  .tab[aria-selected='true'] { border-color: var(--color-admin-primary); color: var(--color-admin-primary-text); }
+  .tab-count { font-size: 13px; font-variant-numeric: tabular-nums; }
+
+  .side { background: var(--color-admin-sidebar); color: var(--color-admin-sidebar-text); }
+  .side-muted { color: var(--color-admin-sidebar-muted); }
+  .side-item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 42px; padding: 8px 12px; border-radius: 10px; font-size: 14px; font-weight: 500; text-align: left; transition: background-color 0.15s, color 0.15s; }
+  .side-item:hover { background: rgb(255 255 255 / 0.06); color: #fff; }
+  .side-item[aria-current='page'] { background: var(--color-admin-sidebar-active); color: #fff; font-weight: 600; }
+  .side-item[aria-current='page'] > svg { color: var(--color-admin-rose); }
+  .side-menu { border-color: #4d323a; background: var(--color-admin-sidebar-active); box-shadow: var(--shadow-float); }
+
+  .skeleton { border-radius: 6px; background-color: var(--color-admin-neutral-bg); animation: skeleton 1.4s ease-in-out infinite; }
+}
+@keyframes skeleton { 50% { opacity: 0.5; } }
+.admin-theme .side :focus-visible { outline-color: var(--color-admin-rose); outline-offset: -2px; }
+.admin-theme .side ::selection { background: var(--color-admin-primary); color: #fff; }
+@media (prefers-reduced-motion: reduce) { .skeleton { animation: none; } }
+
+/* Campo de cumpleaños del formulario público, con el aspecto de los campos del panel. */
+.panel-birthday label { color: var(--color-admin-text) !important; font-size: 15px; font-weight: 500; }
+.panel-birthday input { min-height: 44px; border-radius: 10px; font-weight: 400; letter-spacing: normal; }
+.panel-birthday input:focus { outline: 2px solid var(--color-admin-primary-border); }
+.panel-birthday label > span { font-weight: 400; }
+
 /* ── Editor de sorteos ─────────────────────────────────── */
-.ed-input { background: var(--color-admin-card); border-color: #b9afa4; color: var(--color-admin-text); transition: border-color 0.15s; }
+.ed-input { background: var(--color-admin-card); border-color: var(--color-admin-field); color: var(--color-admin-text); transition: border-color 0.15s; }
 .ed-input:hover { border-color: var(--color-admin-muted); }
 .ed-input:focus { border-color: var(--color-admin-primary); outline: 2px solid var(--color-admin-primary-border); outline-offset: 0; }
-.ed-input::placeholder { color: #7d746b; }
+.ed-input::placeholder { color: var(--color-admin-muted); }
 .ed-input[aria-invalid='true'] { border-color: var(--color-admin-danger); }
+.ed-input, .ed-primary, .ed-secondary, .ed-add { border-radius: 10px; }
 .ed-row { background: var(--color-admin-card); border-color: var(--color-admin-border); }
 .ed-dragging { position: relative; z-index: 1; background: var(--color-admin-primary-bg); }
 .ed-icon { color: var(--color-admin-muted); transition: background 0.15s, color 0.15s; }
@@ -274,13 +376,13 @@ html {
 .ed-add:hover { background: var(--color-admin-primary-bg); border-color: var(--color-admin-primary); }
 .ed-primary { background: var(--color-admin-primary); color: #fff; }
 .ed-primary:hover:not(:disabled) { background: var(--color-admin-primary-hover); }
-.ed-secondary { background: var(--color-admin-card); border-color: #cfc6bb; color: var(--color-admin-text); }
+.ed-secondary { background: var(--color-admin-card); border-color: #cbbfb4; color: var(--color-admin-text); }
 .ed-secondary:hover:not(:disabled) { background: var(--color-admin-neutral-bg); }
 .ed-nav { border-color: var(--color-admin-border); scrollbar-width: none; }
 .ed-nav-item { background: var(--color-admin-card); border-color: var(--color-admin-border); color: var(--color-admin-text); }
 .ed-nav-item:hover { background: var(--color-admin-neutral-bg); }
 .ed-nav-item[aria-current] { background: var(--color-admin-primary-bg); border-color: var(--color-admin-primary-border); color: var(--color-admin-primary-text); }
 @media (min-width: 64rem) {
-  .ed-nav { background: var(--color-admin-card); }
+  .ed-nav { background: var(--color-admin-card); box-shadow: var(--shadow-card); }
   .ed-nav-item:not([aria-current]) { border-color: transparent; }
 }

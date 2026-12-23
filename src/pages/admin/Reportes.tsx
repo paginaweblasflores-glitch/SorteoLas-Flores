@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '../../lib/supabase';
+import { brandColor, DayChart, dateKey, Empty, Icon, Metric, Notice, PageHeader, raffleState, SkeletonRows, type ActivityDay } from './ui';
 
 type ReportRaffle = {
   id: string;
   nombre: string;
+  imagen_url: string | null;
   fecha_inicio: string;
   fecha_fin: string;
   estado: 'activo' | 'pendiente' | 'finalizado';
@@ -25,47 +27,20 @@ type ReportParticipant = {
   estado: 'activo' | 'ganador' | 'descalificado';
 };
 
-type DailyStat = { date: string; label: string; count: number };
-
 type ReportData = {
   raffles: ReportRaffle[];
   totalParticipants: number;
   totalWinners: number;
   notifiedWinners: number;
-  dailyStats: DailyStat[];
-};
-
-const EMPTY_DATA: ReportData = {
-  raffles: [],
-  totalParticipants: 0,
-  totalWinners: 0,
-  notifiedWinners: 0,
-  dailyStats: [],
+  dailyStats: ActivityDay[];
 };
 
 const PAGE_SIZE = 1000;
-
-function dateKey(date: Date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
 
 function csvCell(value: string | null | undefined) {
   const text = value ?? '';
   const safeText = /^[\t\r=+\-@]/.test(text) ? `'${text}` : text;
   return `"${safeText.replace(/"/g, '""')}"`;
-}
-
-function BarRow({ label, value, max, color }: { label: string; value: number; max: number; color: string }) {
-  const pct = max > 0 ? Math.min((value / max) * 100, 100) : 0;
-  return (
-    <div className="flex items-center gap-3">
-      <span className="w-32 truncate text-right text-xs" style={{ color: 'var(--color-admin-muted)' }}>{label}</span>
-      <div className="h-5 flex-1 overflow-hidden rounded-full" style={{ background: 'var(--color-admin-bg)' }}>
-        <div className="h-full rounded-full transition-all" style={{ width: `${pct}%`, background: color }} />
-      </div>
-      <span className="w-8 text-right text-xs font-semibold tabular-nums" style={{ color: 'var(--color-admin-text)' }}>{value}</span>
-    </div>
-  );
 }
 
 export default function AdminReportes() {
@@ -90,7 +65,7 @@ export default function AdminReportes() {
       try {
         const [rafflesResult, participantsResult, winnersResult, notifiedWinnersResult] = await Promise.all([
           supabase.from('sorteos')
-            .select('id,nombre,fecha_inicio,fecha_fin,estado,participantes(count)')
+            .select('id,nombre,imagen_url,fecha_inicio,fecha_fin,estado,participantes(count)')
             .order('created_at', { ascending: false }),
           supabase.from('participantes').select('id', { count: 'exact', head: true }),
           supabase.from('ganadores').select('id', { count: 'exact', head: true }),
@@ -134,7 +109,6 @@ export default function AdminReportes() {
           const key = dateKey(day);
           return {
             date: key,
-            label: day.toLocaleDateString('es-PE', { day: '2-digit', month: 'short' }),
             count: dailyCounts.get(key) ?? 0,
           };
         });
@@ -160,17 +134,12 @@ export default function AdminReportes() {
     return () => { cancelled = true; };
   }, [reloadKey]);
 
-  const today = dateKey(new Date());
-  const activeRaffles = data?.raffles.filter((raffle) =>
-    raffle.estado === 'activo' && today >= raffle.fecha_inicio && today <= raffle.fecha_fin,
-  ).length ?? 0;
-  const raffleStats = (data?.raffles ?? []).map((raffle) => ({
-    id: raffle.id,
-    nombre: raffle.nombre,
-    participantes: raffle.participantes?.[0]?.count ?? 0,
-  }));
-  const maxParticipants = Math.max(...raffleStats.map((raffle) => raffle.participantes), 1);
-  const maxDaily = Math.max(...(data?.dailyStats ?? []).map((day) => day.count), 1);
+  const published = data?.raffles.filter((raffle) => raffleState(raffle.estado, raffle.fecha_inicio, raffle.fecha_fin) === 'publicado').length;
+  const byRaffle = (data?.raffles ?? [])
+    .map((raffle) => ({ ...raffle, total: raffle.participantes?.[0]?.count ?? 0 }))
+    .sort((a, b) => b.total - a.total);
+  const maxParticipants = Math.max(...byRaffle.map((raffle) => raffle.total), 1);
+  const recent = (data?.dailyStats ?? []).reduce((sum, day) => sum + day.count, 0);
 
   async function exportCSV() {
     if (!supabase) {
@@ -232,71 +201,46 @@ export default function AdminReportes() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-sm" style={{ color: 'var(--color-admin-muted)' }}>Indicadores y participaciones registradas en Supabase</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setReloadKey((key) => key + 1)}
-          disabled={loading}
-          className="rounded-lg border px-3 py-2 text-xs font-semibold transition hover:bg-white disabled:opacity-50"
-          style={{ borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}
-        >
-          {loading ? 'Actualizando...' : 'Actualizar datos'}
-        </button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader title="Reportes" actions={<>
+        <button type="button" onClick={() => setReloadKey((key) => key + 1)} disabled={loading} className="btn btn-secondary"><Icon name="refresh" />{loading ? 'Actualizando…' : 'Actualizar'}</button>
+        <button type="button" onClick={() => void exportCSV()} disabled={exporting || loading || !data?.totalParticipants} title="Descarga la lista completa para abrirla en Excel" className="btn btn-primary"><Icon name="download" />{exporting ? 'Descargando…' : 'Descargar participantes'}</button>
+      </>} />
 
-      {error && <p role="alert" className="rounded-lg border px-4 py-3 text-sm" style={{ background: 'var(--color-admin-danger-bg)', borderColor: 'var(--color-admin-danger-border)', color: 'var(--color-brand-error)' }}>{error}</p>}
+      {error && <Notice tone="error">{error}</Notice>}
 
-      <section className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {[
-          { label: 'Total participantes', value: data?.totalParticipants, color: 'var(--color-admin-text)' },
-          { label: 'Ganadores', value: data?.totalWinners, color: 'var(--color-brand-gold-dim)' },
-          { label: 'Sorteos publicados', value: activeRaffles, color: 'var(--color-admin-success)' },
-          { label: 'Ganadores notificados', value: data?.notifiedWinners, color: 'var(--color-admin-muted)' },
-        ].map((metric) => (
-          <article key={metric.label} className="rounded-xl border px-4 py-4 sm:px-5" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-            <p className="text-xs font-medium" style={{ color: 'var(--color-admin-muted)' }}>{metric.label}</p>
-            <p className="mt-3 text-2xl font-semibold tabular-nums" style={{ color: metric.color }}>{!data ? '—' : metric.value ?? 0}</p>
-          </article>
-        ))}
+      <section aria-label="Cifras principales" className="grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-4">
+        <Metric strong label="Participantes" value={data?.totalParticipants} detail="En todos los sorteos" />
+        <Metric label="Sorteos publicados" value={published} detail={data ? `De ${data.raffles.length} en total` : undefined} />
+        <Metric label="Ganadores" value={data?.totalWinners} detail="Registrados" />
+        <Metric label="Ganadores avisados" value={data?.notifiedWinners} detail={data ? `De ${data.totalWinners}` : undefined} />
       </section>
 
-      <section className="rounded-xl border p-5 sm:p-6" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-        <h2 className="mb-4 text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Participantes por sorteo</h2>
-        {loading && !data ? <p className="text-sm" style={{ color: 'var(--color-admin-muted)' }}>Cargando datos...</p>
-          : !data ? <p className="text-sm" style={{ color: 'var(--color-admin-muted)' }}>Datos no disponibles.</p>
-            : raffleStats.length === 0 ? <p className="text-sm" style={{ color: 'var(--color-admin-muted)' }}>No hay sorteos registrados.</p>
-            : <div className="space-y-3">{raffleStats.map((raffle) => (
-              <BarRow key={raffle.id} label={raffle.nombre} value={raffle.participantes} max={maxParticipants} color="var(--color-brand-gold-dim)" />
-            ))}</div>}
+      <section className="card p-5">
+        <h2 className="text-base font-bold">Participantes por día</h2>
+        <p className="note mb-5 mt-0.5 text-sm">{data ? `${recent.toLocaleString('es-PE')} en los últimos 14 días, sumando todos los sorteos` : 'Últimos 14 días, sumando todos los sorteos'}</p>
+        {data ? <DayChart days={data.dailyStats} color="var(--color-admin-strong)" label="Participantes por día" /> : loading ? <div className="skeleton h-36" /> : <Empty>No hay datos para mostrar.</Empty>}
       </section>
 
-      <section className="rounded-xl border p-5 sm:p-6" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-        <h2 className="mb-4 text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Actividad diaria — últimos 14 días</h2>
-        {loading && !data ? <p className="text-sm" style={{ color: 'var(--color-admin-muted)' }}>Cargando datos...</p>
-          : !data ? <p className="text-sm" style={{ color: 'var(--color-admin-muted)' }}>Datos no disponibles.</p>
-            : <div className="space-y-2">{data.dailyStats.map((day) => (
-            <BarRow key={day.date} label={day.label} value={day.count} max={maxDaily} color="var(--color-admin-success)" />
-          ))}</div>}
-      </section>
-
-      <section className="flex flex-wrap items-center justify-between gap-4 rounded-xl border p-5" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-        <div>
-          <h2 className="text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Exportar datos</h2>
-          <p className="mt-1 text-xs" style={{ color: 'var(--color-admin-muted)' }}>Descarga todos los participantes y los datos disponibles en formato CSV.</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void exportCSV()}
-          disabled={exporting || loading || !data?.totalParticipants}
-          className="rounded-lg px-4 py-2 text-sm font-semibold transition hover:opacity-90 disabled:opacity-50"
-          style={{ background: 'var(--color-brand-gold)', color: 'var(--color-brand-bg)' }}
-        >
-          {exporting ? 'Exportando...' : 'Exportar CSV'}
-        </button>
+      <section className="card overflow-hidden">
+        <div className="card-head"><h2>Participantes por sorteo</h2></div>
+        {!data ? (loading ? <SkeletonRows rows={3} /> : <Empty>No hay datos para mostrar.</Empty>)
+          : byRaffle.length === 0 ? <Empty>Todavía no hay sorteos.</Empty>
+          : (
+            <table className="tbl">
+              <thead><tr><th>Sorteo</th><th className="w-1/2 max-sm:hidden"><span className="sr-only">Comparación</span></th><th className="num">Participantes</th><th className="num max-sm:hidden">Del total</th></tr></thead>
+              <tbody>
+                {byRaffle.map((raffle) => (
+                  <tr key={raffle.id}>
+                    <td className="font-semibold">{raffle.nombre}</td>
+                    <td className="max-sm:hidden"><span aria-hidden="true" className="block h-3 rounded" style={{ width: `${(raffle.total / maxParticipants) * 100}%`, background: brandColor(raffle.imagen_url) }} /></td>
+                    <td className="num font-semibold">{raffle.total.toLocaleString('es-PE')}</td>
+                    <td className="num max-sm:hidden">{data.totalParticipants ? `${Math.round((raffle.total / data.totalParticipants) * 100)}%` : '—'}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
       </section>
     </div>
   );

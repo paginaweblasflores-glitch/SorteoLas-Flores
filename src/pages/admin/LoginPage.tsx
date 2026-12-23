@@ -6,20 +6,20 @@ import ChoiceSelect from '../customer/ChoiceSelect';
 /*
   Inicio de sesión del sistema de sorteos, con la estructura estándar de los sistemas de la empresa:
   fondo oscuro con anillos, tarjeta con encabezado oscuro (logo, título, subtítulo)
-  y cuerpo claro con el formulario. Colores propios del sistema: tinta y rojo rosa.
+  y cuerpo claro con el formulario. Colores propios del sistema: tinta y vino.
 */
 
 const C = {
-  page: '#151110',
-  ring: 'rgba(224, 73, 90, 0.09)',
-  headerFrom: '#2e2523',
-  headerTo: '#1c1917',
-  body: '#f5f2ee',
-  text: '#1c1917',
-  muted: '#6b6259',
-  border: '#d9d1c7',
-  primary: '#b8202f',
-  primaryHover: '#9d1a28',
+  page: '#170e11',
+  ring: 'rgba(217, 90, 108, 0.08)',
+  headerFrom: '#3f1c27',
+  headerTo: '#241418',
+  body: '#f8f5f1',
+  text: '#21171a',
+  muted: '#695d5b',
+  border: '#94867e',
+  primary: '#9b1c31',
+  primaryHover: '#7f1527',
 };
 
 function Icon({ d, className = 'h-4 w-4' }: { d: React.ReactNode; className?: string }) {
@@ -83,7 +83,7 @@ export default function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
 
         <form onSubmit={handleSubmit} className="space-y-4 px-7 pb-6 pt-6" style={{ '--color-brand-bg': '#ffffff', '--color-brand-border': C.border, '--color-brand-cream': C.text, '--color-brand-muted': C.muted, '--choice-accent': C.primary } as React.CSSProperties}>
           <div>
-            <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em]" style={{ color: C.muted }} aria-hidden="true">
+            <p className="mb-2 flex items-center gap-1.5 text-sm font-semibold" style={{ color: C.text }} aria-hidden="true">
               <Icon d={<><circle cx="12" cy="12" r="9" /><circle cx="12" cy="10" r="3" /><path d="M6.5 18.5a6.5 6.5 0 0 1 11 0" /></>} />
               Usuario
             </p>
@@ -101,7 +101,7 @@ export default function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
           </div>
 
           <div>
-            <label htmlFor={passwordId} className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em]" style={{ color: C.muted }}>
+            <label htmlFor={passwordId} className="mb-2 flex items-center gap-1.5 text-sm font-semibold" style={{ color: C.text }}>
               <Icon d={<><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>} />
               Contraseña
             </label>
@@ -114,7 +114,7 @@ export default function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
                 value={password}
                 onChange={(event) => { setPassword(event.target.value); setError(''); }}
                 placeholder="••••••••"
-                className="h-12 w-full rounded-xl border px-4 pr-12 text-[15px] outline-none transition-shadow focus:shadow-[0_0_0_3px_rgba(184,32,47,0.2)]"
+                className="h-12 w-full rounded-xl border px-4 pr-12 text-[15px] outline-none transition-shadow focus:shadow-[0_0_0_3px_rgba(155,28,49,0.2)]"
                 style={inputStyle}
               />
               <button
@@ -129,13 +129,13 @@ export default function LoginPage({ onLoggedIn }: { onLoggedIn: () => void }) {
             </div>
           </div>
 
-          {error && <p role="alert" className="rounded-xl px-3.5 py-2.5 text-sm" style={{ background: '#fdeceb', color: '#b42318' }}>{error}</p>}
+          {error && <p role="alert" className="rounded-xl px-3.5 py-2.5 text-sm" style={{ background: '#fdefe7', color: '#a8350b' }}>{error}</p>}
 
           <button
             type="submit"
             disabled={loading}
             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl text-[15px] font-bold text-white transition-colors disabled:opacity-70"
-            style={{ background: loading ? C.primaryHover : C.primary, boxShadow: '0 12px 24px -12px rgba(184, 32, 47, 0.7)' }}
+            style={{ background: loading ? C.primaryHover : C.primary, boxShadow: '0 12px 24px -12px rgba(155, 28, 49, 0.6)' }}
             onMouseEnter={(event) => { event.currentTarget.style.background = C.primaryHover; }}
             onMouseLeave={(event) => { event.currentTarget.style.background = C.primary; }}
           >

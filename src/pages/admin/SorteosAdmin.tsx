@@ -6,8 +6,11 @@ import type { Sorteo } from '../../data/mockData';
 import { compressImageToWebp } from '../../lib/compressImage';
 import { supabase } from '../../lib/supabase';
 import AdminParticipantes from './Participantes';
+import type { RaffleView } from './AdminLayout';
+import { readPrizes } from './editor/PrizesEditor';
 import SorteoEditor from './editor/SorteoEditor';
 import { EMPTY_FORM, type QuestionDraft } from './editor/types';
+import { BrandMark, Empty, Icon, Modal, Notice, PageHeader, raffleState, setLeaveGuard, shortRange, SkeletonRows, StateBadge, timeLeft, type RaffleState } from './ui';
 
 type AdminSorteo = Sorteo & {
   slug: string;
@@ -67,11 +70,13 @@ async function fetchRaffles() {
 }
 
 
-export default function SorteosAdmin({ mode = 'list', initialSelectedId = null, onOpenRaffle }: {
+export default function SorteosAdmin({ mode = 'list', initialSelectedId = null, initialView = 'resumen', onOpenRaffle, onCreate }: {
   /** "create": solo el formulario para crear un sorteo. "list": lista y detalle de sorteos. */
   mode?: 'list' | 'create';
   initialSelectedId?: string | null;
+  initialView?: RaffleView;
   onOpenRaffle?: (raffleId: string) => void;
+  onCreate?: () => void;
 } = {}) {
   const [sorteos, setSorteos] = useState<AdminSorteo[]>([]);
   const [questions, setQuestions] = useState<QuestionDraft[]>([]);
@@ -102,8 +107,8 @@ export default function SorteosAdmin({ mode = 'list', initialSelectedId = null, 
   const [deleting, setDeleting] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(initialSelectedId);
   const [soloEnLocalAvailable, setSoloEnLocalAvailable] = useState(true);
-  const [detailView, setDetailView] = useState<'resumen' | 'participantes'>('resumen');
-  const [filter, setFilter] = useState<'todos' | AdminSorteo['estado']>('todos');
+  const [detailView, setDetailView] = useState<RaffleView>(initialView);
+  const [filter, setFilter] = useState<'todos' | RaffleState>('todos');
   const [qrImage, setQrImage] = useState('');
   const [copied, setCopied] = useState(false);
 
@@ -151,6 +156,13 @@ export default function SorteosAdmin({ mode = 'list', initialSelectedId = null, 
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
+
+  // El menú también pregunta antes de salir con cambios pendientes.
+  useEffect(() => {
+    if (!dirty) return;
+    setLeaveGuard((next) => setLeaveAction(() => next));
+    return () => setLeaveGuard(null);
   }, [dirty]);
 
   /** Ejecuta la acción; si hay cambios sin guardar, primero pregunta. */
@@ -388,13 +400,12 @@ export default function SorteosAdmin({ mode = 'list', initialSelectedId = null, 
   }
 
   const selected = sorteos.find((item) => item.id === selectedId) ?? null;
-  const counts = {
-    todos: sorteos.length,
-    activo: sorteos.filter((item) => item.estado === 'activo').length,
-    pendiente: sorteos.filter((item) => item.estado === 'pendiente').length,
-    finalizado: sorteos.filter((item) => item.estado === 'finalizado').length,
-  };
-  const visible = filter === 'todos' ? sorteos : sorteos.filter((item) => item.estado === filter);
+  const stateOf = (item: AdminSorteo) => raffleState(item.estado, item.fechaInicio, item.fechaFin);
+  const visible = filter === 'todos' ? sorteos : sorteos.filter((item) => stateOf(item) === filter);
+  // Solo se ofrecen los filtros que tienen sorteos.
+  const filters = ([['todos', 'Todos'], ['publicado', 'Publicados'], ['programado', 'Programados'], ['borrador', 'Borradores'], ['finalizado', 'Finalizados']] as const)
+    .map(([key, label]) => ({ key, label, count: key === 'todos' ? sorteos.length : sorteos.filter((item) => stateOf(item) === key).length }))
+    .filter((item) => item.key === 'todos' || item.count > 0 || item.key === filter);
   const editorProps = {
     form, setForm, questions, setQuestions, questionsLoading, saving, dirty, canSave: Boolean(supabase),
     background: {
@@ -406,10 +417,10 @@ export default function SorteosAdmin({ mode = 'list', initialSelectedId = null, 
   };
   const leaveDialog = leaveAction && (
     <Modal title="¿Salir sin guardar?" onClose={() => setLeaveAction(null)}>
-      <p className="text-sm" style={{ color: 'var(--color-admin-muted)' }}>Se perderán los cambios que hiciste en este sorteo.</p>
+      <p className="note text-sm">Se perderán los cambios que hiciste en este sorteo.</p>
       <div className="mt-6 flex flex-wrap justify-end gap-3">
-        <button type="button" onClick={() => { leaveAction(); setLeaveAction(null); }} className="ed-secondary min-h-11 rounded-lg border px-5 text-sm font-medium">Descartar cambios</button>
-        <button type="button" autoFocus onClick={() => setLeaveAction(null)} className="ed-primary min-h-11 rounded-lg px-5 text-sm font-semibold">Seguir editando</button>
+        <button type="button" onClick={() => { leaveAction(); setLeaveAction(null); }} className="btn btn-secondary">Descartar cambios</button>
+        <button type="button" autoFocus onClick={() => setLeaveAction(null)} className="btn btn-primary">Seguir editando</button>
       </div>
     </Modal>
   );
@@ -421,20 +432,24 @@ export default function SorteosAdmin({ mode = 'list', initialSelectedId = null, 
     setShowForm(true);
   }
 
+  const messages = <>
+    {error && <p ref={errorBox} role="alert" className="notice notice-error">{error}</p>}
+    {schemaWarning && <Notice tone="info">{schemaWarning}</Notice>}
+    {!supabase && <Notice tone="info">Configura Supabase para administrar sorteos y participantes.</Notice>}
+  </>;
+
   if (mode === 'create') {
-    return <div className="space-y-6 animate-fade-in">
-      {error && <p ref={errorBox} role="alert" className="rounded-xl px-4 py-3 text-sm" style={{ background: 'var(--color-admin-danger-bg)', color: 'var(--color-brand-error)' }}>{error}</p>}
-      {!supabase && <p className="rounded-xl px-4 py-3 text-sm" style={{ background: 'var(--color-admin-card)', color: 'var(--color-admin-muted)' }}>Configura Supabase para crear sorteos.</p>}
+    return <div className="space-y-6">
+      <PageHeader title="Crear sorteo" />
+      {messages}
       {created ? (
-        <section className="rounded-2xl border p-6 text-center sm:p-8" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }} role="status">
-          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full" style={{ background: 'var(--color-admin-success-bg)', color: 'var(--color-admin-success)' }}>
-            <svg viewBox="0 0 24 24" className="h-6 w-6" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5" /></svg>
-          </span>
-          <h2 className="mt-4 font-display text-xl font-semibold" style={{ color: 'var(--color-admin-text)' }}>Sorteo creado</h2>
-          <p className="mt-1 text-sm" style={{ color: 'var(--color-admin-muted)' }}>«{created.nombre}» quedó guardado como <strong style={{ color: 'var(--color-admin-text)' }}>{STATUS_LABEL[created.estado]}</strong>.</p>
-          <div className="mt-6 flex flex-wrap justify-center gap-3">
-            {onOpenRaffle && <button type="button" onClick={() => onOpenRaffle(created.id)} className="rounded-xl px-4 py-2.5 text-sm font-semibold" style={{ background: 'var(--color-brand-gold)', color: 'var(--color-brand-bg)' }}>Ver sorteo</button>}
-            <button type="button" onClick={startNew} className="rounded-xl border px-4 py-2.5 text-sm font-medium" style={{ borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}>Crear otro sorteo</button>
+        <section className="card p-8 text-center" role="status">
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full" style={{ background: 'var(--color-admin-success-bg)', color: 'var(--color-admin-success)' }}><Icon name="check" className="h-6 w-6" /></span>
+          <h2 className="mt-4 text-lg font-bold">Sorteo creado</h2>
+          <p className="note mt-1 text-sm">«{created.nombre}» quedó guardado como {STATUS_LABEL[created.estado].toLowerCase()}.</p>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            {onOpenRaffle && <button type="button" onClick={() => onOpenRaffle(created.id)} className="btn btn-primary">Ver sorteo</button>}
+            <button type="button" onClick={startNew} className="btn btn-secondary">Crear otro sorteo</button>
           </div>
         </section>
       ) : (
@@ -452,178 +467,179 @@ export default function SorteosAdmin({ mode = 'list', initialSelectedId = null, 
     setDetailView('resumen');
   }
 
-  return <div className="space-y-6 animate-fade-in">
-    {error && <p ref={errorBox} role="alert" className="rounded-xl px-4 py-3 text-sm" style={{ background: 'var(--color-admin-danger-bg)', color: 'var(--color-brand-error)' }}>{error}</p>}
-    {schemaWarning && <p role="status" className="rounded-xl px-4 py-3 text-sm" style={{ background: 'var(--color-admin-primary-bg)', color: 'var(--color-brand-gold-dim)' }}>{schemaWarning}</p>}
-    {!supabase && <p className="rounded-xl px-4 py-3 text-sm" style={{ background: 'var(--color-admin-card)', color: 'var(--color-admin-muted)' }}>Configura Supabase para administrar sorteos y participantes. No se guardan datos de demostración.</p>}
+  const editingSelected = Boolean(selected) && showForm && editingId === selected?.id;
+  const selectedState = selected ? stateOf(selected) : null;
+  const prizes = selected?.premio_nombre ? readPrizes(selected.premio_nombre) : null;
 
-    {selected && detailView === 'participantes' ? (
-      /* ── Participantes del sorteo ───────────────────────── */
+  return <div className="space-y-6">
+    {!selected && <PageHeader title="Sorteos" actions={onCreate && <button type="button" onClick={onCreate} className="btn btn-primary"><Icon name="plus" />Crear sorteo</button>} />}
+    {messages}
+
+    {selected ? (
+      /* ── Un sorteo ──────────────────────────────────────── */
       <div className="space-y-5">
-        <button type="button" onClick={() => setDetailView('resumen')} className="inline-flex items-center gap-1.5 text-sm font-medium transition-opacity hover:opacity-70" style={{ color: 'var(--color-admin-muted)' }}>
-          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
-          {selected.nombre}
-        </button>
-        <h2 className="font-display text-2xl font-semibold" style={{ color: 'var(--color-admin-text)' }}>Participantes</h2>
-        <AdminParticipantes sorteoId={selected.id} onCountChange={(delta) => setSorteos((current) => current.map((item) => (item.id === selected.id ? { ...item, participantes: Math.max(0, item.participantes + delta) } : item)))} />
-      </div>
-    ) : selected ? (
-      /* ── Detalle del sorteo ─────────────────────────────── */
-      <div className="space-y-5">
-        <button type="button" onClick={() => leave(() => { closeForm(); setSelectedId(null); })} className="inline-flex items-center gap-1.5 text-sm font-medium transition-opacity hover:opacity-70" style={{ color: 'var(--color-admin-muted)' }}>
-          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6" /></svg>
-          Todos los sorteos
-        </button>
-
-        {savedNotice && <p role="status" className="rounded-xl px-4 py-3 text-sm font-medium" style={{ background: 'var(--color-admin-success-bg)', color: 'var(--color-admin-success)' }}>Cambios guardados.</p>}
-
-        <header className="flex flex-col gap-4 rounded-2xl border p-5 sm:flex-row sm:items-start sm:justify-between" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <StatusBadge estado={selected.estado} />
-              <BrandChip imagenUrl={selected.imagen_url} />
-            </div>
-            <h2 className="mt-2 font-display text-2xl font-semibold leading-tight" style={{ color: 'var(--color-admin-text)' }}>{selected.nombre}</h2>
-            {selected.descripcion && !showForm && <p className="mt-1.5 max-w-2xl text-sm" style={{ color: 'var(--color-admin-muted)' }}>{selected.descripcion}</p>}
-          </div>
-          {!(showForm && editingId === selected.id) && (
-            <button type="button" onClick={() => void editRaffle(selected)} className="shrink-0 rounded-xl px-4 py-2 text-sm font-semibold" style={{ background: 'var(--color-brand-gold)', color: 'var(--color-brand-bg)' }}>Editar sorteo</button>
-          )}
-        </header>
-
-        {showForm && editingId === selected.id ? <SorteoEditor key={formKey} {...editorProps} editing /> : <>
-          <div className="grid gap-5 lg:grid-cols-2">
-            <section className="rounded-2xl border p-5" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Compartir</h3>
-              <p className="mt-3 break-all rounded-lg px-3 py-2.5 text-sm" style={{ background: 'var(--color-admin-bg)', color: 'var(--color-admin-text)' }}>{publicUrl(selected.slug)}</p>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button onClick={() => void copyLink(selected)} disabled={!PUBLIC_BASE_URL} className="admin-action disabled:opacity-50">{copied ? 'Copiado' : 'Copiar enlace'}</button>
-                <button onClick={() => setQrRaffle(selected)} className="admin-action">Ver QR</button>
-                <a href={publicUrl(selected.slug)} target="_blank" rel="noreferrer" className="admin-action">Abrir encuesta</a>
-              </div>
-            </section>
-
-            <section className="rounded-2xl border p-5" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-              <h3 className="text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Resumen</h3>
-              <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">
-                <div><dt className="text-xs" style={{ color: 'var(--color-admin-muted)' }}>Participantes</dt><dd className="tabular mt-0.5 text-xl font-semibold" style={{ color: 'var(--color-admin-text)' }}>{selected.participantes}</dd></div>
-                <div><dt className="text-xs" style={{ color: 'var(--color-admin-muted)' }}>Vigencia</dt><dd className="mt-0.5" style={{ color: 'var(--color-admin-text)' }}>{shortRange(selected.fechaInicio, selected.fechaFin)}</dd></div>
-                {selected.premio_nombre && <div className="col-span-2"><dt className="text-xs" style={{ color: 'var(--color-admin-muted)' }}>Premio</dt><dd className="mt-0.5 whitespace-pre-line" style={{ color: 'var(--color-admin-text)' }}>{selected.premio_nombre}</dd></div>}
-              </dl>
-            </section>
-          </div>
-
-          <button type="button" onClick={() => setDetailView('participantes')} className="raffle-row flex w-full items-center justify-between gap-4 rounded-2xl border p-5 text-left" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-            <span>
-              <span className="block text-sm font-semibold" style={{ color: 'var(--color-admin-text)' }}>Participantes</span>
-              <span className="mt-0.5 block text-sm" style={{ color: 'var(--color-admin-muted)' }}>{selected.participantes === 0 ? 'Todavía no hay inscritos.' : `${selected.participantes} ${selected.participantes === 1 ? 'persona inscrita' : 'personas inscritas'} · ver lista, respuestas y copiar nombres`}</span>
-            </span>
-            <span className="inline-flex shrink-0 items-center gap-1 text-sm font-semibold" style={{ color: 'var(--color-brand-gold-dim)' }}>Ver participantes
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
-            </span>
+        <div className="space-y-3">
+          <button type="button" onClick={() => leave(() => { closeForm(); setSelectedId(null); })} className="note -ml-1 inline-flex min-h-8 items-center gap-1 text-sm font-medium hover:underline">
+            <Icon name="back" className="h-4 w-4" />Todos los sorteos
           </button>
-
-          <section className="rounded-2xl border p-5" style={{ borderColor: 'var(--color-admin-danger-border)', background: 'var(--color-admin-card)' }}>
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--color-admin-danger)' }}>Zona de cuidado</h3>
-            <div className="mt-4 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <label className="block text-xs" style={{ color: 'var(--color-admin-muted)' }}>Estado del sorteo
-                <select value={selected.estado} onChange={(event) => void updateStatus(selected, event.target.value as AdminSorteo['estado'])} className="mt-1.5 block w-56 rounded-lg border px-3 py-2.5 text-sm" style={{ background: 'var(--color-admin-bg)', borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}>
-                  <option value="pendiente">Borrador (no visible)</option><option value="activo">Publicado</option><option value="finalizado">Finalizado</option>
-                </select>
-              </label>
-              <button type="button" onClick={() => { setDeleteConfirm(''); setDeleteTarget(selected); }} className="admin-action admin-action-danger self-start sm:self-auto">Eliminar sorteo</button>
+          <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
+            <div className="flex min-w-0 items-center gap-4">
+              <BrandMark imagenUrl={selected.imagen_url} className="h-14 w-20 max-sm:hidden" />
+              <div className="min-w-0">
+                <h1 className="text-[26px] font-bold leading-tight">{selected.nombre}</h1>
+                <p className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <StateBadge state={selectedState!} />
+                  <span className="note">{[shortRange(selected.fechaInicio, selected.fechaFin), timeLeft(selectedState!, selected.fechaInicio, selected.fechaFin)].filter(Boolean).join(' · ')}</span>
+                </p>
+              </div>
             </div>
-          </section>
+            {!editingSelected && <div className="flex flex-wrap gap-2">
+              <a href={publicUrl(selected.slug)} target="_blank" rel="noreferrer" className="btn btn-secondary"><Icon name="external" />Ver página</a>
+              <button type="button" onClick={() => void editRaffle(selected)} className="btn btn-primary"><Icon name="edit" />Editar sorteo</button>
+            </div>}
+          </header>
+        </div>
+
+        {savedNotice && <Notice tone="ok">Cambios guardados.</Notice>}
+
+        {editingSelected ? <SorteoEditor key={formKey} {...editorProps} editing /> : <>
+          <div role="tablist" aria-label="Secciones del sorteo" className="tabs">
+            <button type="button" role="tab" aria-selected={detailView === 'resumen'} onClick={() => setDetailView('resumen')} className="tab">Resumen</button>
+            <button type="button" role="tab" aria-selected={detailView === 'participantes'} onClick={() => setDetailView('participantes')} className="tab">Participantes <span className="tab-count">{selected.participantes.toLocaleString('es-PE')}</span></button>
+          </div>
+
+          {detailView === 'participantes' ? (
+            <AdminParticipantes sorteoId={selected.id} onCountChange={(delta) => setSorteos((current) => current.map((item) => (item.id === selected.id ? { ...item, participantes: Math.max(0, item.participantes + delta) } : item)))} />
+          ) : (
+            <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:gap-6">
+              <div className="space-y-5 lg:space-y-6">
+                <button type="button" onClick={() => setDetailView('participantes')} className="card card-strong group flex w-full items-center justify-between gap-4 px-5 py-5 text-left">
+                  <span>
+                    <span className="block text-sm font-medium">Participantes</span>
+                    <span className="mt-1 block text-[28px] font-bold leading-tight tracking-[-0.01em]">{selected.participantes.toLocaleString('es-PE')}</span>
+                  </span>
+                  <span className="note inline-flex items-center gap-1 text-sm font-semibold group-hover:text-white">Ver lista<Icon name="next" className="h-4 w-4" /></span>
+                </button>
+
+                <section className="card p-5">
+                  <h3>Premios</h3>
+                  {prizes?.rows.length ? (
+                    <ol className="mt-2 divide-y" style={{ borderColor: 'var(--color-admin-border)' }}>
+                      {prizes.rows.map((prize, index) => (
+                        <li key={prize.id} className="flex gap-4 border-[var(--color-admin-border)] py-3">
+                          {prizes.numbered && <span className="w-24 shrink-0 text-sm font-semibold" style={{ color: 'var(--color-admin-primary-text)' }}>{prizes.labels[index]}</span>}
+                          <span className="min-w-0 text-sm"><span className="font-semibold">{prize.name}</span>{prize.details && <span className="note mt-0.5 block whitespace-pre-line">{prize.details}</span>}</span>
+                        </li>
+                      ))}
+                    </ol>
+                  ) : <p className="note mt-2 text-sm">Sin premios. Agrégalos desde «Editar sorteo».</p>}
+                  {prizes?.note && <p className="note mt-1 border-t pt-3 text-xs" style={{ borderColor: 'var(--color-admin-border)' }}>{prizes.note}</p>}
+                </section>
+
+                {selected.descripcion && <section className="card p-5">
+                  <h3>Descripción</h3>
+                  <p className="mt-2 max-w-[70ch] whitespace-pre-line text-sm">{selected.descripcion}</p>
+                </section>}
+              </div>
+
+              <div className="space-y-5 lg:space-y-6">
+                <section className="card p-5">
+                  <h3>Compartir</h3>
+                  <p className="note mt-1 break-all text-xs">{publicUrl(selected.slug)}</p>
+                  <div className="mt-4 grid grid-cols-2 gap-2">
+                    <button type="button" onClick={() => void copyLink(selected)} disabled={!PUBLIC_BASE_URL} className="btn btn-secondary !px-3"><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Copiado' : 'Copiar enlace'}</button>
+                    <button type="button" onClick={() => setQrRaffle(selected)} className="btn btn-secondary !px-3"><Icon name="qr" />Ver QR</button>
+                  </div>
+                </section>
+
+                <section className="card p-5">
+                  <h3><label htmlFor="estado-sorteo">Estado</label></h3>
+                  <select id="estado-sorteo" value={selected.estado} onChange={(event) => void updateStatus(selected, event.target.value as AdminSorteo['estado'])} className="ed-input mt-3 min-h-11 w-full border px-3 text-sm">
+                    <option value="pendiente">Borrador (nadie lo ve)</option><option value="activo">Publicado</option><option value="finalizado">Finalizado</option>
+                  </select>
+                  <p className="note mt-2 text-xs">El cambio se aplica al momento en la página del sorteo.</p>
+                </section>
+
+                <button type="button" onClick={() => { setDeleteConfirm(''); setDeleteTarget(selected); }} className="btn btn-danger-quiet w-full"><Icon name="trash" />Eliminar sorteo</button>
+              </div>
+            </div>
+          )}
         </>}
       </div>
     ) : (
       /* ── Lista de sorteos ───────────────────────────────── */
-      <div className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div role="tablist" aria-label="Filtrar sorteos" className="flex flex-wrap gap-1 rounded-xl p-1" style={{ background: 'var(--color-admin-neutral-bg)' }}>
-            {([['todos', 'Todos'], ['activo', 'Publicados'], ['pendiente', 'Borradores'], ['finalizado', 'Finalizados']] as const).map(([key, text]) => (
-              <button key={key} role="tab" aria-selected={filter === key} onClick={() => setFilter(key)} className="rounded-lg px-3 py-1.5 text-sm font-medium transition-colors" style={filter === key ? { background: 'var(--color-admin-card)', color: 'var(--color-admin-text)', boxShadow: '0 1px 2px rgba(0,0,0,0.08)' } : { color: 'var(--color-admin-muted)' }}>
-                {text} <span className="tabular text-xs opacity-70">{counts[key]}</span>
-              </button>
-            ))}
-          </div>
+      <section className="card overflow-hidden">
+        <div role="tablist" aria-label="Filtrar sorteos" className="tabs border-b-0 px-2 pt-1">
+          {filters.map((item) => (
+            <button key={item.key} type="button" role="tab" aria-selected={filter === item.key} onClick={() => setFilter(item.key)} className="tab">{item.label} <span className="tab-count">{item.count}</span></button>
+          ))}
         </div>
-
-
-        <div className="overflow-hidden rounded-2xl border" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-          {loading ? <p className="px-5 py-6 text-sm" style={{ color: 'var(--color-admin-muted)' }}>Cargando sorteos…</p>
-            : visible.length === 0 ? <p className="px-5 py-10 text-center text-sm" style={{ color: 'var(--color-admin-muted)' }}>{filter === 'todos' ? 'Todavía no hay sorteos. Créalo desde «Crear sorteo» en el menú.' : 'No hay sorteos en este estado.'}</p>
-            : <ul>{visible.map((raffle, index) => (
-              <li key={raffle.id} style={index > 0 ? { borderTop: '1px solid var(--color-admin-border)' } : undefined}>
-                <button type="button" onClick={() => openRaffle(raffle)} className="raffle-row grid w-full grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1.5 px-5 py-4 text-left sm:grid-cols-[minmax(0,1fr)_120px_150px_120px_20px]">
-                  <span className="min-w-0">
-                    <span className="block truncate font-semibold" style={{ color: 'var(--color-admin-text)' }}>{raffle.nombre}</span>
-                    {brandOf(raffle.imagen_url) && <span className="mt-1 block"><BrandChip imagenUrl={raffle.imagen_url} /></span>}
-                  </span>
-                  <span className="justify-self-end sm:justify-self-start"><StatusBadge estado={raffle.estado} /></span>
-                  <span className="text-xs sm:text-sm" style={{ color: 'var(--color-admin-muted)' }}>{shortRange(raffle.fechaInicio, raffle.fechaFin)}</span>
-                  <span className="tabular justify-self-end text-xs sm:justify-self-start sm:text-sm" style={{ color: 'var(--color-admin-muted)' }}>{raffle.participantes} {raffle.participantes === 1 ? 'participante' : 'participantes'}</span>
-                  <svg viewBox="0 0 24 24" className="hidden h-5 w-5 sm:block" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ color: 'var(--color-admin-muted)' }}><path d="m9 6 6 6-6 6" /></svg>
-                </button>
-              </li>
-            ))}</ul>}
-        </div>
-      </div>
+        {loading ? <SkeletonRows />
+          : visible.length === 0 ? <Empty action={filter === 'todos' && onCreate ? <button type="button" onClick={onCreate} className="btn btn-primary"><Icon name="plus" />Crear sorteo</button> : undefined}>{filter === 'todos' ? 'Todavía no hay sorteos. Crea el primero para empezar a recibir participantes.' : 'No hay sorteos en este estado.'}</Empty>
+          : (
+            <table className="tbl">
+              <thead><tr><th>Sorteo</th><th className="max-md:hidden">Estado</th><th className="max-md:hidden">Fechas</th><th className="num">Participantes</th><th className="w-10"><span className="sr-only">Abrir</span></th></tr></thead>
+              <tbody>
+                {visible.map((raffle) => {
+                  const state = stateOf(raffle);
+                  return (
+                    <tr key={raffle.id} onClick={() => openRaffle(raffle)} className="tbl-link">
+                      <td>
+                        <span className="flex items-center gap-3">
+                          <BrandMark imagenUrl={raffle.imagen_url} className="h-11 w-16 max-sm:hidden" />
+                          <span className="min-w-0">
+                            <button type="button" onClick={(event) => { event.stopPropagation(); openRaffle(raffle); }} className="text-left font-semibold">{raffle.nombre}</button>
+                            <span className="note block text-xs">{brandOf(raffle.imagen_url)?.label ?? 'Sin negocio'}</span>
+                            <span className="mt-1.5 block md:hidden"><StateBadge state={state} /></span>
+                          </span>
+                        </span>
+                      </td>
+                      <td className="max-md:hidden"><StateBadge state={state} /></td>
+                      <td className="whitespace-nowrap max-md:hidden">{shortRange(raffle.fechaInicio, raffle.fechaFin)}<span className="note block text-xs">{timeLeft(state, raffle.fechaInicio, raffle.fechaFin)}</span></td>
+                      <td className="num font-semibold">{raffle.participantes.toLocaleString('es-PE')}</td>
+                      <td className="note !pl-0"><Icon name="next" /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+      </section>
     )}
 
-    {qrRaffle && <Modal title={`QR · ${qrRaffle.nombre}`} onClose={() => setQrRaffle(null)}><div className="text-center">{qrImage ? <div className="mx-auto inline-block rounded-xl bg-white p-3"><img src={qrImage} alt={`Código QR para ${qrRaffle.nombre}`} className="h-64 w-64" /></div> : <p className="mx-auto flex h-64 max-w-xs items-center justify-center text-sm" style={{ color: 'var(--color-admin-muted)' }}>{PUBLIC_BASE_URL ? 'Generando código QR...' : 'Configura VITE_PUBLIC_SITE_URL para generar el QR con tu dominio público.'}</p>}<p className="mt-4 break-all text-xs" style={{ color: 'var(--color-admin-muted)' }}>{publicUrl(qrRaffle.slug)}</p><div className="mt-4 flex justify-center gap-2"><a href={qrImage || undefined} onClick={(event) => { if (!qrImage) event.preventDefault(); }} download={`qr-${qrRaffle.slug}.png`} aria-disabled={!qrImage} className="admin-action">Descargar PNG</a><button onClick={() => void copyLink(qrRaffle)} disabled={!PUBLIC_BASE_URL} className="admin-action disabled:opacity-50">Copiar enlace</button><a href={publicUrl(qrRaffle.slug)} target="_blank" rel="noreferrer" className="admin-action">Abrir encuesta</a></div>{PUBLIC_BASE_URL && <p className="mt-3 text-xs" style={{ color: 'var(--color-admin-muted)' }}>Dominio QR: {PUBLIC_BASE_URL}</p>}</div></Modal>}
+    {qrRaffle && <Modal title={`QR de ${qrRaffle.nombre}`} onClose={() => setQrRaffle(null)}>
+      <div className="text-center">
+        {qrImage ? <img src={qrImage} alt={`Código QR para ${qrRaffle.nombre}`} className="mx-auto h-64 w-64 rounded-xl border" style={{ borderColor: 'var(--color-admin-border)' }} />
+          : <p className="note mx-auto flex h-64 max-w-xs items-center justify-center text-sm">{PUBLIC_BASE_URL ? 'Generando código QR…' : 'Configura VITE_PUBLIC_SITE_URL para generar el QR con tu dominio público.'}</p>}
+        <p className="note mt-4 break-all text-xs">{publicUrl(qrRaffle.slug)}</p>
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          <a href={qrImage || undefined} onClick={(event) => { if (!qrImage) event.preventDefault(); }} download={`qr-${qrRaffle.slug}.png`} aria-disabled={!qrImage} className="btn btn-primary"><Icon name="download" />Descargar PNG</a>
+          <button type="button" onClick={() => void copyLink(qrRaffle)} disabled={!PUBLIC_BASE_URL} className="btn btn-secondary"><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Copiado' : 'Copiar enlace'}</button>
+        </div>
+      </div>
+    </Modal>}
 
     {deleteTarget && (() => {
       const needsTyping = deleteTarget.participantes > 0;
       const canDelete = !deleting && (!needsTyping || deleteConfirm.trim().toUpperCase() === 'ELIMINAR');
       return <Modal title="Eliminar sorteo" onClose={() => { if (!deleting) setDeleteTarget(null); }}>
-        <div className="space-y-4 text-sm" style={{ color: 'var(--color-admin-text)' }}>
+        <div className="space-y-4 text-sm">
           <p>Vas a eliminar <strong>«{deleteTarget.nombre}»</strong>. Esta acción no se puede deshacer.</p>
-          <ul className="space-y-1.5 rounded-xl px-4 py-3" style={{ background: 'var(--color-admin-danger-bg)', color: 'var(--color-admin-danger)' }}>
-            <li>• Se borrarán sus <strong>{deleteTarget.participantes} participantes</strong> y sus respuestas.</li>
-            <li>• Se borrarán sus preguntas y su imagen de fondo.</li>
-            <li>• El enlace y el código QR del sorteo dejarán de funcionar.</li>
+          <ul className="notice notice-error list-disc space-y-1 !pl-8">
+            <li>Se borrarán sus <strong>{deleteTarget.participantes.toLocaleString('es-PE')} participantes</strong> y sus respuestas.</li>
+            <li>Se borrarán sus preguntas y su imagen de fondo.</li>
+            <li>El enlace y el código QR del sorteo dejarán de funcionar.</li>
           </ul>
-          {needsTyping && <label className="block text-xs" style={{ color: 'var(--color-admin-muted)' }}>Para confirmar, escribe <strong style={{ color: 'var(--color-admin-text)' }}>ELIMINAR</strong>
-            <input autoFocus value={deleteConfirm} onChange={(event) => setDeleteConfirm(event.target.value)} className="mt-1.5 w-full rounded-lg border px-3 py-2.5 text-sm" style={{ background: 'var(--color-admin-bg)', borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }} />
+          {needsTyping && <label className="block font-medium">Para confirmar, escribe <strong>ELIMINAR</strong>
+            <input autoFocus value={deleteConfirm} onChange={(event) => setDeleteConfirm(event.target.value)} className="ed-input mt-1.5 min-h-11 w-full border px-3 text-sm" />
           </label>}
           <div className="flex justify-end gap-2 pt-1">
-            <button type="button" onClick={() => setDeleteTarget(null)} disabled={deleting} className="rounded-lg border px-4 py-2.5 text-sm disabled:opacity-50" style={{ borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}>Cancelar</button>
-            <button type="button" onClick={() => void deleteRaffle(deleteTarget)} disabled={!canDelete} className="rounded-lg px-4 py-2.5 text-sm font-semibold disabled:opacity-50" style={{ background: 'var(--color-admin-danger)', color: '#fff' }}>{deleting ? 'Eliminando…' : 'Eliminar sorteo'}</button>
+            <button type="button" onClick={() => setDeleteTarget(null)} disabled={deleting} className="btn btn-secondary">Cancelar</button>
+            <button type="button" onClick={() => void deleteRaffle(deleteTarget)} disabled={!canDelete} className="btn btn-danger">{deleting ? 'Eliminando…' : 'Eliminar sorteo'}</button>
           </div>
         </div>
       </Modal>;
     })()}
-    <style>{`.admin-action-danger{border-color:var(--color-admin-danger-border)!important;color:var(--color-admin-danger)!important}.admin-action-danger:hover{background:var(--color-admin-danger-bg);opacity:1!important}.raffle-row{transition:background-color .15s ease}.raffle-row:hover{background:var(--color-admin-bg)}.raffle-row:focus-visible{outline:2px solid var(--color-admin-primary);outline-offset:-2px}.admin-action{border:1px solid var(--color-admin-border);border-radius:8px;padding:7px 10px;color:var(--color-admin-text);font-size:13px;white-space:nowrap}.admin-action:hover{opacity:.8}`}</style>
     {leaveDialog}
   </div>;
-}
-
-const MONTH = new Intl.DateTimeFormat('es-PE', { day: 'numeric', month: 'short' });
-
-/** "1 oct – 22 dic" a partir de dos fechas ISO. */
-function shortRange(start: string, end: string) {
-  const f = (iso: string) => (iso ? MONTH.format(new Date(`${iso}T12:00:00`)).replace('.', '') : '—');
-  return `${f(start)} – ${f(end)}`;
-}
-
-const STATUS_STYLE: Record<AdminSorteo['estado'], { bg: string; fg: string }> = {
-  activo: { bg: 'var(--color-admin-success-bg)', fg: 'var(--color-admin-success)' },
-  pendiente: { bg: 'var(--color-admin-warning-bg)', fg: 'var(--color-admin-warning)' },
-  finalizado: { bg: 'var(--color-admin-neutral-bg)', fg: 'var(--color-admin-muted)' },
-};
-
-function StatusBadge({ estado }: { estado: AdminSorteo['estado'] }) {
-  const style = STATUS_STYLE[estado];
-  return <span className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium" style={{ background: style.bg, color: style.fg }}><span className="h-1.5 w-1.5 rounded-full" style={{ background: style.fg }} aria-hidden="true" />{STATUS_LABEL[estado]}</span>;
-}
-
-function BrandChip({ imagenUrl }: { imagenUrl: string | null }) {
-  const brand = brandOf(imagenUrl);
-  if (!brand) return null;
-  return <span className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs" style={{ borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-muted)' }}><img src={brand.logo} alt="" className="h-4 w-auto" />{brand.label}</span>;
-}
-
-function Modal({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  return <div role="presentation" onClick={onClose} className="fixed inset-0 z-[80] flex items-center justify-center bg-black/70 p-4"><section role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()} className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-xl border p-5" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}><div className="mb-5 flex items-center justify-between gap-3"><h2 className="font-display text-lg font-semibold" style={{ fontFamily: 'var(--font-display)' }}>{title}</h2><button type="button" onClick={onClose} aria-label="Cerrar" className="px-2 text-xl" style={{ color: 'var(--color-admin-muted)' }}>×</button></div>{children}</section></div>;
 }

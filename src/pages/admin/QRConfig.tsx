@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { getBrand } from '../../assets/raffleLogos';
+import { BrandMark, CardSave, Icon, Notice, PageHeader, type SaveStatus } from './ui';
 import { DEFAULT_BUSINESSES, isGoogleMapsUrl, loadBusinesses, saveBusinesses, type Business } from '../../lib/businesses';
 
 /*
@@ -10,23 +11,6 @@ import { DEFAULT_BUSINESSES, isGoogleMapsUrl, loadBusinesses, saveBusinesses, ty
 
 function slugify(text: string) {
   return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
-}
-
-
-type SaveStatus = { tone: 'ok' | 'error'; text: string } | null;
-
-/** Botones "Guardar / Descartar" dentro de la tarjeta; solo aparecen si hay cambios. */
-function CardSave({ dirty, saving, status, label, onSave, onDiscard }: { dirty: boolean; saving: boolean; status: SaveStatus; label: string; onSave: () => void; onDiscard: () => void }) {
-  if (!dirty && !status) return null;
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      {dirty && <>
-        <button type="button" onClick={onSave} disabled={saving} className="rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-60" style={{ background: 'var(--color-admin-primary)', color: '#fffaf8' }}>{saving ? 'Guardando…' : label}</button>
-        <button type="button" onClick={onDiscard} disabled={saving} className="rounded-lg border px-4 py-2 text-sm disabled:opacity-60" style={{ borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}>Descartar</button>
-      </>}
-      {status && <p role={status.tone === 'error' ? 'alert' : 'status'} className="text-xs" style={{ color: status.tone === 'error' ? 'var(--color-admin-danger)' : 'var(--color-admin-success)' }}>{status.text}</p>}
-    </div>
-  );
 }
 
 function QrCard({ business, onMapsUrl, dirty, saving, status, onSave, onDiscard }: {
@@ -55,44 +39,35 @@ function QrCard({ business, onMapsUrl, dirty, saving, status, onSave, onDiscard 
   }
 
   return (
-    <section className="flex flex-col rounded-2xl border" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-      <header className="flex items-center gap-4 border-b px-5 py-4" style={{ borderColor: 'var(--color-admin-border)' }}>
-        <span className="flex h-12 w-20 shrink-0 items-center justify-center rounded-lg bg-white p-1.5" style={{ border: '1px solid var(--color-admin-border)' }}>
-          <img src={brand.logo} alt="" className="max-h-full max-w-full object-contain" />
-        </span>
+    <section className="card flex min-w-0 flex-col">
+      <header className="flex items-center gap-4 p-5 pb-0">
+        <BrandMark imagenUrl={brand.key} className="h-12 w-20" />
         <div className="min-w-0">
-          <h2 className="font-display text-lg font-semibold leading-tight" style={{ color: 'var(--color-admin-text)' }}>{business.name}</h2>
-          <p className="truncate text-xs" style={{ color: 'var(--color-admin-muted)' }}>{business.address}</p>
+          <h2 className="text-base font-bold leading-tight">{business.name}</h2>
+          <p className="note mt-0.5 truncate text-xs">{business.address}</p>
         </div>
       </header>
 
-      <div className="flex flex-1 flex-col gap-5 p-5">
-        <label className="block text-xs" style={{ color: 'var(--color-admin-muted)' }}>
+      <div className="flex flex-1 flex-col gap-4 p-5">
+        <label className="block text-sm font-medium">
           Enlace de Google Maps
-          <input
-            type="url"
-            value={business.mapsUrl}
-            onChange={(event) => onMapsUrl(event.target.value)}
-            placeholder="https://maps.app.goo.gl/…"
-            className="mt-1.5 w-full rounded-lg border px-3 py-2.5 text-sm outline-none transition-colors focus:border-[var(--color-admin-text)]"
-            style={{ background: 'var(--color-admin-bg)', borderColor: invalid ? 'var(--color-admin-danger)' : 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}
-          />
-          {invalid && <span role="alert" className="mt-1 block" style={{ color: 'var(--color-admin-danger)' }}>{invalid}</span>}
+          <input type="url" value={business.mapsUrl} onChange={(event) => onMapsUrl(event.target.value)} placeholder="https://maps.app.goo.gl/…" aria-invalid={Boolean(invalid)} className="ed-input mt-1.5 min-h-11 w-full border px-3 text-sm" />
+          {invalid && <span role="alert" className="mt-1 block text-xs" style={{ color: 'var(--color-admin-danger)' }}>{invalid}</span>}
         </label>
         <CardSave dirty={dirty} saving={saving} status={status} label="Guardar enlace" onSave={onSave} onDiscard={onDiscard} />
 
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 rounded-xl p-5" style={{ background: 'var(--color-admin-bg)' }}>
+        <div className="flex flex-1 flex-col items-center justify-center gap-5 rounded-xl p-5" style={{ background: 'var(--color-admin-soft)' }}>
           {qr ? (
             <>
-              <img src={qr} alt={`Código QR de ${business.name}`} className="h-52 w-52 rounded-lg bg-white p-2" />
+              <img src={qr} alt={`Código QR de ${business.name}`} className="h-52 w-52 rounded-lg border bg-white p-2" style={{ borderColor: 'var(--color-admin-border)' }} />
               <div className="flex flex-wrap justify-center gap-2">
-                <a href={qr} download={`qr-${slugify(business.name) || business.brand}.png`} className="rounded-lg px-4 py-2 text-sm font-semibold" style={{ background: 'var(--color-admin-primary)', color: '#fffaf8' }}>Descargar PNG</a>
-                <button type="button" onClick={() => void copyLink()} className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}>{copied ? 'Enlace copiado' : 'Copiar enlace'}</button>
-                <a href={url} target="_blank" rel="noreferrer" className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}>Probar enlace</a>
+                <a href={qr} download={`qr-${slugify(business.name) || business.brand}.png`} className="btn btn-primary"><Icon name="download" />Descargar PNG</a>
+                <button type="button" onClick={() => void copyLink()} className="btn btn-secondary"><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Copiado' : 'Copiar enlace'}</button>
+                <a href={url} target="_blank" rel="noreferrer" className="btn btn-secondary"><Icon name="external" />Probar</a>
               </div>
             </>
           ) : (
-            <p className="py-10 text-center text-sm" style={{ color: 'var(--color-admin-muted)' }}>Pega el enlace de Google Maps para generar el QR.</p>
+            <p className="note py-10 text-center text-sm">Pega el enlace de Google Maps para generar el QR.</p>
           )}
         </div>
       </div>
@@ -150,12 +125,10 @@ export default function AdminQR() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <p className="max-w-2xl text-sm" style={{ color: 'var(--color-admin-muted)' }}>
-        Cada QR abre la ubicación del negocio en Google Maps. El nombre y la dirección se editan en «Datos de los negocios».
-      </p>
-      {loading && <p role="status" className="text-sm" style={{ color: 'var(--color-admin-muted)' }}>Cargando…</p>}
-      {loadError && <p role="alert" className="text-sm" style={{ color: 'var(--color-admin-danger)' }}>{loadError}</p>}
+    <div className="space-y-6">
+      <PageHeader title="QR de Google Maps">Cada código abre la ubicación del negocio en Google Maps.</PageHeader>
+      {loading && <p role="status" className="note text-sm">Cargando…</p>}
+      {loadError && <Notice tone="error">{loadError}</Notice>}
 
       <div className="grid gap-6 lg:grid-cols-2">
         {([0, 1] as const).map((index) => (
@@ -172,9 +145,9 @@ export default function AdminQR() {
         ))}
       </div>
 
-      <details className="rounded-2xl border px-5 py-4 text-sm" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-muted)' }}>
-        <summary className="cursor-pointer font-medium" style={{ color: 'var(--color-admin-text)' }}>¿Cómo obtengo el enlace exacto de Google Maps?</summary>
-        <p className="mt-2">Abre Google Maps, busca el negocio, toca «Compartir» y copia el enlace (empieza con https://maps.app.goo.gl/). Pégalo aquí y pulsa «Guardar enlace». Así el QR abre la ficha exacta del negocio en lugar de una búsqueda.</p>
+      <details className="card px-5 py-4 text-sm">
+        <summary className="cursor-pointer font-semibold">¿Cómo obtengo el enlace exacto de Google Maps?</summary>
+        <p className="note mt-2 max-w-[75ch]">Abre Google Maps, busca el negocio, toca «Compartir» y copia el enlace (empieza con https://maps.app.goo.gl/). Pégalo aquí y pulsa «Guardar enlace». Así el QR abre la ficha exacta del negocio en lugar de una búsqueda.</p>
       </details>
     </div>
   );

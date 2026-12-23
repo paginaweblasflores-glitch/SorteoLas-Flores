@@ -124,8 +124,8 @@ export default function SorteoEditor({ form, setForm, questions, setQuestions, q
           </div>
         </div>
 
-        <div className="rounded-2xl border p-5 sm:p-7" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-          <h2 className="font-display text-xl font-semibold" style={{ color: 'var(--color-admin-text)' }}>{current.title}</h2>
+        <div className="card p-5 sm:p-7">
+          <h2 className="text-lg font-bold">{current.title}</h2>
           <p className="mt-1 text-sm" style={{ color: 'var(--color-admin-muted)' }}>{current.intro}</p>
 
           <div className="mt-6 space-y-7">

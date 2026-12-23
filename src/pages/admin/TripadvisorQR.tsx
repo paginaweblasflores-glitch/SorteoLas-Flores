@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { DEFAULT_BUSINESSES, loadBusinesses, saveBusinesses, type Business } from '../../lib/businesses';
+import { CardSave, Icon, Notice, PageHeader, type SaveStatus } from './ui';
 
 type SlotIndex = 0 | 1;
-type SaveStatus = { tone: 'ok' | 'error'; text: string } | null;
 type TripadvisorField = 'tripadvisorName' | 'tripadvisorUrl';
 
 function brandForName(name: string) {
@@ -113,8 +113,8 @@ function QrCard({
   const [generationError, setGenerationError] = useState('');
   const url = savedBusiness.tripadvisorUrl.trim();
   const urlError = getUrlError(url);
-  const label = business.tripadvisorName.trim() || `QR Tipadvisor ${index + 1}`;
-  const savedLabel = savedBusiness.tripadvisorName.trim() || `QR Tipadvisor ${index + 1}`;
+  const label = business.tripadvisorName.trim() || `QR Tripadvisor ${index + 1}`;
+  const savedLabel = savedBusiness.tripadvisorName.trim() || `QR Tripadvisor ${index + 1}`;
 
   useEffect(() => {
     let cancelled = false;
@@ -134,102 +134,36 @@ function QrCard({
   }, [url, urlError, savedLabel]);
 
   return (
-    <section className="flex flex-col rounded-2xl border" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)' }}>
-      <header className="border-b px-5 py-4" style={{ borderColor: 'var(--color-admin-border)' }}>
-        <h2 className="font-display text-lg font-semibold" style={{ color: 'var(--color-admin-text)' }}>{label}</h2>
-      </header>
+    <section className="card flex min-w-0 flex-col">
+      <h2 className="px-5 pt-5 text-base font-bold leading-tight">{label}</h2>
 
-      <div className="flex flex-1 flex-col gap-5 p-5">
-        <label className="block text-xs" style={{ color: 'var(--color-admin-muted)' }}>
+      <div className="flex flex-1 flex-col gap-4 p-5">
+        <label className="block text-sm font-medium">
           Nombre del negocio
-          <input
-            type="text"
-            value={business.tripadvisorName}
-            onChange={(event) => onChange('tripadvisorName', event.target.value)}
-            placeholder="Ej. Restaurante Las Flores"
-            className="mt-1.5 w-full rounded-lg border px-3 py-2.5 text-sm outline-none transition-colors focus:border-[var(--color-admin-text)]"
-            style={{ background: 'var(--color-admin-bg)', borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}
-          />
+          <input type="text" value={business.tripadvisorName} onChange={(event) => onChange('tripadvisorName', event.target.value)} placeholder="Ej.: Restaurante Las Flores" className="ed-input mt-1.5 min-h-11 w-full border px-3 text-sm" />
+        </label>
+        <label className="block text-sm font-medium">
+          Enlace de Tripadvisor
+          <input type="url" value={business.tripadvisorUrl} onChange={(event) => onChange('tripadvisorUrl', event.target.value)} placeholder="https://www.tripadvisor.com/…" aria-invalid={Boolean(urlError)} className="ed-input mt-1.5 min-h-11 w-full border px-3 text-sm" />
+          {urlError && <span role="alert" className="mt-1 block text-xs" style={{ color: 'var(--color-admin-danger)' }}>{urlError}</span>}
         </label>
 
-        <label className="block text-xs" style={{ color: 'var(--color-admin-muted)' }}>
-          URL de Tripadvisor
-          <input
-            type="url"
-            value={business.tripadvisorUrl}
-            onChange={(event) => onChange('tripadvisorUrl', event.target.value)}
-            placeholder="https://www.tripadvisor.com/…"
-            aria-invalid={Boolean(urlError)}
-            className="mt-1.5 w-full rounded-lg border px-3 py-2.5 text-sm outline-none transition-colors focus:border-[var(--color-admin-text)]"
-            style={{ background: 'var(--color-admin-bg)', borderColor: urlError ? 'var(--color-admin-danger)' : 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}
-          />
-          {urlError && <span role="alert" className="mt-1 block" style={{ color: 'var(--color-admin-danger)' }}>{urlError}</span>}
-        </label>
+        <CardSave dirty={dirty} saving={saving} disabled={saveDisabled} status={status} label="Guardar cambios" onSave={onSave} onDiscard={onDiscard} />
+        {dirty && <p className="note text-xs">El código de abajo es el guardado. Cambiará cuando guardes.</p>}
 
-        <div className="flex flex-wrap items-center gap-2">
-          {(dirty || status) && (
-            <>
-              {dirty && (
-                <>
-                  <button
-                    type="button"
-                    onClick={onSave}
-                    disabled={saving || saveDisabled}
-                    className="rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-60"
-                    style={{ background: 'var(--color-admin-primary)', color: '#fffaf8' }}
-                  >
-                    {saving ? 'Guardando…' : 'Guardar'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={onDiscard}
-                    disabled={saving}
-                    className="rounded-lg border px-4 py-2 text-sm disabled:opacity-60"
-                    style={{ borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}
-                  >
-                    Descartar
-                  </button>
-                </>
-              )}
-              {status && (
-                <p role={status.tone === 'error' ? 'alert' : 'status'} className="text-xs" style={{ color: status.tone === 'error' ? 'var(--color-admin-danger)' : 'var(--color-admin-success)' }}>
-                  {status.text}
-                </p>
-              )}
-            </>
-          )}
-        </div>
-
-        {dirty && (
-          <p className="text-xs" style={{ color: 'var(--color-admin-muted)' }}>
-            El QR guardado se mantiene activo hasta que guardes los cambios.
-          </p>
-        )}
-
-        <div className="flex flex-1 flex-col items-center justify-center gap-4 rounded-xl p-5" style={{ background: 'var(--color-admin-bg)' }}>
+        <div className="flex flex-1 flex-col items-center justify-center gap-5 rounded-xl p-5" style={{ background: 'var(--color-admin-soft)' }}>
           {qr ? (
             <>
-              <img src={qr} alt={`Código QR de ${savedLabel}`} className="h-52 w-52 rounded-lg bg-white p-2" />
+              <img src={qr} alt={`Código QR de ${savedLabel}`} className="h-52 w-52 rounded-lg border bg-white p-2" style={{ borderColor: 'var(--color-admin-border)' }} />
               <div className="flex flex-wrap justify-center gap-2">
-                <a
-                  href={qr}
-                  download={`qr-${savedLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`}
-                  className="rounded-lg px-4 py-2 text-sm font-semibold"
-                  style={{ background: 'var(--color-admin-primary)', color: '#fffaf8' }}
-                >
-                  Descargar PNG
-                </a>
-                <a href={url} target="_blank" rel="noreferrer" className="rounded-lg border px-4 py-2 text-sm" style={{ borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}>
-                  Probar enlace
-                </a>
+                <a href={qr} download={`qr-${savedLabel.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.png`} className="btn btn-primary"><Icon name="download" />Descargar PNG</a>
+                <a href={url} target="_blank" rel="noreferrer" className="btn btn-secondary"><Icon name="external" />Probar</a>
               </div>
             </>
           ) : generationError ? (
             <p role="alert" className="text-center text-sm" style={{ color: 'var(--color-admin-danger)' }}>{generationError}</p>
           ) : (
-            <p className="py-10 text-center text-sm" style={{ color: 'var(--color-admin-muted)' }}>
-              {url && !urlError ? 'Generando código QR…' : 'Guarda el nombre del negocio y una URL https para generar el QR.'}
-            </p>
+            <p className="note py-10 text-center text-sm">{url && !urlError ? 'Generando código QR…' : 'Guarda el nombre y el enlace para generar el QR.'}</p>
           )}
         </div>
       </div>
@@ -320,12 +254,10 @@ export default function AdminTripadvisorQR() {
   }
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      <p className="max-w-2xl text-sm" style={{ color: 'var(--color-admin-muted)' }}>
-        Ingresa el nombre y la URL de cada negocio. Los códigos se conservan hasta que guardes una URL nueva.
-      </p>
-      {loading && <p role="status" className="text-sm" style={{ color: 'var(--color-admin-muted)' }}>Cargando…</p>}
-      {loadError && <p role="alert" className="text-sm" style={{ color: 'var(--color-admin-danger)' }}>{loadError}</p>}
+    <div className="space-y-6">
+      <PageHeader title="QR de Tripadvisor">Cada código abre la página del negocio en Tripadvisor para dejar una opinión.</PageHeader>
+      {loading && <p role="status" className="note text-sm">Cargando…</p>}
+      {loadError && <Notice tone="error">{loadError}</Notice>}
 
       <div className="grid gap-6 lg:grid-cols-2">
         {([0, 1] as const).map((index) => (

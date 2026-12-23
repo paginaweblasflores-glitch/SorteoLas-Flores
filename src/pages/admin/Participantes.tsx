@@ -4,6 +4,7 @@ import { getLocalParticipants } from '../../data/mockData';
 import { supabase } from '../../lib/supabase';
 import BirthDateField from '../customer/BirthDateField';
 import { HUAMANGA_DISTRICTS } from '../customer/publicFields';
+import { Empty, Icon, Modal, Notice, SkeletonRows } from './ui';
 
 type ParticipantRow = {
   id: string;
@@ -22,6 +23,7 @@ type ParticipantRow = {
 };
 
 const PRINT_PAGE_SIZE = 30;
+const LIST_PAGE_SIZE = 50;
 
 /** Fecha ISO (AAAA-MM-DD) → dd/mm/aaaa. */
 function formatBirthday(iso?: string | null) {
@@ -39,6 +41,7 @@ export default function AdminParticipantes({ sorteoId, onCountChange }: { sorteo
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [reloadKey, setReloadKey] = useState(0);
+  const [page, setPage] = useState(0);
   const [editing, setEditing] = useState<ParticipantRow | null>(null);
   const [deleting, setDeleting] = useState<ParticipantRow | null>(null);
 
@@ -95,6 +98,11 @@ export default function AdminParticipantes({ sorteoId, onCountChange }: { sorteo
     const matchDate = !filterDate || p.participacion_fecha === filterDate;
     return matchSearch && matchDate;
   });
+  const pageCount = Math.max(1, Math.ceil(filtered.length / LIST_PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount - 1);
+  const firstRow = currentPage * LIST_PAGE_SIZE;
+  const rows = filtered.slice(firstRow, firstRow + LIST_PAGE_SIZE);
+  const filtering = Boolean(search || filterDate);
   const printableParticipants = [...participants].sort((a, b) =>
     a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
   );
@@ -124,90 +132,83 @@ export default function AdminParticipantes({ sorteoId, onCountChange }: { sorteo
   }
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      {/* Filters */}
-      <div className="flex flex-wrap gap-3">
-        <input
-          type="text"
-          placeholder="Buscar por nombre o teléfono..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="flex-1 min-w-48 px-4 py-2.5 rounded-xl text-sm outline-none"
-          style={{ background: 'var(--color-admin-card)', border: '1px solid var(--color-admin-border)', color: 'var(--color-admin-text)', fontFamily: 'var(--font-body)' }}
-        />
-        <input
-          type="date"
-          max="9999-12-31"
-          value={filterDate}
-          onChange={(e) => {
-            const nextValue = e.target.value;
-            setFilterDate(nextValue && nextValue.split('-')[0].length > 4 ? '' : nextValue);
-          }}
-          className="px-3 py-2.5 rounded-xl text-sm outline-none"
-          style={{ background: 'var(--color-admin-card)', border: '1px solid var(--color-admin-border)', color: 'var(--color-admin-text)', fontFamily: 'var(--font-body)' }}
-        />
-      </div>
-
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-xs" style={{ color: 'var(--color-admin-muted)' }}>{loading ? 'Cargando participantes...' : `${filtered.length} participante${filtered.length !== 1 ? 's' : ''} encontrado${filtered.length !== 1 ? 's' : ''}`}</p>
-        <div className="flex gap-2">
-          <button type="button" onClick={handleRefresh} aria-busy={loading} className="rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 active:scale-95" style={{ background: 'var(--color-brand-gold)', color: 'var(--color-brand-button-text)' }}>{loading ? 'Actualizando...' : 'Actualizar'}</button>
-          <button type="button" onClick={() => window.print()} disabled={loading || participants.length === 0} className="rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50" style={{ background: 'var(--color-brand-gold)', color: 'var(--color-brand-button-text)' }}>Exportar PDF</button>
-          <button type="button" onClick={handleCopyNames} disabled={loading || participants.length === 0} className="rounded-xl px-4 py-2 text-xs font-semibold transition hover:opacity-90 disabled:opacity-50" style={{ background: 'var(--color-brand-gold)', color: 'var(--color-brand-bg)' }}>{copied ? 'Nombres copiados' : 'Copiar todos los nombres'}</button>
+    <div>
+      <section className="card overflow-hidden">
+        <div className="flex flex-wrap items-center gap-2 p-4 sm:px-5">
+          <span className="relative min-w-52 flex-1">
+            <Icon name="search" className="note pointer-events-none absolute left-3 top-1/2 h-[18px] w-[18px] -translate-y-1/2" />
+            <input type="search" aria-label="Buscar por nombre o celular" placeholder="Buscar por nombre o celular" value={search} onChange={(e) => { setSearch(e.target.value); setPage(0); }} className="ed-input min-h-10 w-full border pl-10 pr-3 text-sm" />
+          </span>
+          <input
+            type="date"
+            aria-label="Ver solo los registrados en esta fecha"
+            title="Ver solo los registrados en esta fecha"
+            max="9999-12-31"
+            value={filterDate}
+            onChange={(e) => {
+              const nextValue = e.target.value;
+              setFilterDate(nextValue && nextValue.split('-')[0].length > 4 ? '' : nextValue);
+              setPage(0);
+            }}
+            className="ed-input min-h-10 border px-3 text-sm"
+          />
+          <span className="flex flex-wrap gap-2">
+            <button type="button" onClick={handleRefresh} aria-busy={loading} aria-label="Actualizar la lista" title="Actualizar la lista" className="btn btn-secondary !px-2.5"><Icon name="refresh" className={`h-[18px] w-[18px] ${loading ? 'animate-spin' : ''}`} /></button>
+            <button type="button" onClick={handleCopyNames} disabled={loading || participants.length === 0} title="Copia los nombres de todos los participantes" className="btn btn-secondary"><Icon name={copied ? 'check' : 'copy'} />{copied ? 'Nombres copiados' : 'Copiar nombres'}</button>
+            <button type="button" onClick={() => window.print()} disabled={loading || participants.length === 0} title="Imprime o guarda en PDF la lista completa" className="btn btn-secondary"><Icon name="print" />Imprimir o PDF</button>
+          </span>
         </div>
-      </div>
-      {copyError && <p role="alert" className="text-sm" style={{ color: 'var(--color-brand-error)' }}>{copyError}</p>}
-
-      {/* Table */}
-      <div className="rounded-2xl overflow-hidden" style={{ background: 'var(--color-admin-card)', border: '1px solid var(--color-admin-border)' }}>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr style={{ background: 'var(--color-admin-bg)' }}>
-                {['Nombre completo', 'Teléfono', 'Cumpleaños', 'Región', 'Provincia', 'Distrito', 'Fecha/Hora', 'Acciones'].map((h) => (
-                  <th key={h} className="px-5 py-3 text-left text-xs font-semibold uppercase tracking-wide whitespace-nowrap" style={{ color: 'var(--color-admin-muted)' }}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {loadError && (
-                <tr><td colSpan={8} className="px-5 py-10 text-center text-sm" style={{ color: 'var(--color-brand-error)' }}>{loadError}</td></tr>
-              )}
-              {!loadError && !loading && filtered.length === 0 && (
-                <tr><td colSpan={8} className="px-5 py-10 text-center text-sm" style={{ color: 'var(--color-admin-muted)' }}>No se encontraron participantes</td></tr>
-              )}
-              {filtered.map((p, i) => {
-                return (
-                  <tr key={p.id} style={{ borderTop: i > 0 ? '1px solid var(--color-admin-border)' : undefined }}>
-                    <td className="px-5 py-3 align-top" style={{ color: 'var(--color-admin-text)' }}>
-                      <p className="font-medium whitespace-nowrap">{p.nombres} {p.apellidos}</p>
-                      {(p.preguntas_snapshot ?? []).filter((answer) => answer.respuesta && answer.respuesta.length).map((answer) => (
-                        <p key={answer.id} className="mt-1 text-xs" style={{ color: 'var(--color-admin-muted)' }}>{answer.texto}: <span style={{ color: 'var(--color-admin-text)' }}>{Array.isArray(answer.respuesta) ? answer.respuesta.join(', ') : answer.respuesta}</span></p>
-                      ))}
-                    </td>
-                    <td className="px-5 py-3" style={{ color: 'var(--color-admin-muted)' }}>{p.telefono}</td>
-                    <td className="px-5 py-3 text-xs whitespace-nowrap tabular-nums" style={{ color: 'var(--color-admin-muted)' }}>{formatBirthday(p.fecha_nacimiento)}</td>
-                    <td className="px-5 py-3 text-xs whitespace-nowrap" style={{ color: 'var(--color-admin-muted)' }}>{p.departamento || 'Ayacucho'}</td>
-                    <td className="px-5 py-3 text-xs whitespace-nowrap" style={{ color: 'var(--color-admin-muted)' }}>{p.provincia || 'Huamanga'}</td>
-                    <td className="px-5 py-3 text-xs whitespace-nowrap" style={{ color: 'var(--color-admin-muted)' }}>{p.distrito || '—'}</td>
-                    <td className="px-5 py-3 text-xs whitespace-nowrap" style={{ color: 'var(--color-admin-muted)' }}>{p.participacion_fecha} {new Date(p.created_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</td>
-                    <td className="px-5 py-3">
-                      <div className="flex items-center gap-1">
-                        <button type="button" onClick={() => setEditing(p)} aria-label={`Editar a ${p.nombres} ${p.apellidos}`} title="Editar" className="row-action">
-                          <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4Z" /><path d="m13.5 6.5 4 4" /></svg>
-                        </button>
-                        <button type="button" onClick={() => setDeleting(p)} aria-label={`Eliminar a ${p.nombres} ${p.apellidos}`} title="Eliminar" className="row-action row-action-danger">
-                          <svg viewBox="0 0 24 24" className="h-[18px] w-[18px]" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16" /><path d="M10 11v6M14 11v6" /><path d="M6 7l1 13h10l1-13" /><path d="M9 7V4h6v3" /></svg>
-                        </button>
-                      </div>
-                    </td>
+        {copyError && <div className="px-4 pb-4 sm:px-5"><Notice tone="error">{copyError}</Notice></div>}
+        {loadError ? <div className="px-4 pb-4 sm:px-5"><Notice tone="error">{loadError}</Notice></div>
+          : loading && participants.length === 0 ? <SkeletonRows rows={6} />
+          : filtered.length === 0 ? <Empty action={filtering ? <button type="button" onClick={() => { setSearch(''); setFilterDate(''); }} className="btn btn-secondary">Quitar filtros</button> : undefined}>{filtering ? 'Nadie coincide con la búsqueda.' : 'Todavía no hay participantes. Aparecerán aquí apenas se registren.'}</Empty>
+          : (
+            <div className="overflow-x-auto">
+              <table className="tbl">
+                <thead>
+                  <tr>
+                    <th>Participante</th><th className="max-sm:hidden">Celular</th><th className="max-lg:hidden">Cumpleaños</th><th className="max-xl:hidden">Región</th><th className="max-xl:hidden">Provincia</th><th className="max-md:hidden">Distrito</th><th className="max-sm:hidden">Registro</th><th className="w-24"><span className="sr-only">Acciones</span></th>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </div>
+                </thead>
+                <tbody>
+                  {rows.map((p) => (
+                    <tr key={p.id}>
+                      <td>
+                        <p className="font-semibold">{p.nombres} {p.apellidos}</p>
+                        <p className="note text-xs sm:hidden">{p.telefono} · {p.distrito || 'Sin distrito'}</p>
+                        <p className="note text-xs lg:hidden">Cumpleaños: {formatBirthday(p.fecha_nacimiento)}</p>
+                        {(p.preguntas_snapshot ?? []).filter((answer) => answer.respuesta && answer.respuesta.length).map((answer) => (
+                          <p key={answer.id} className="note mt-0.5 text-xs">{answer.texto}: <span style={{ color: 'var(--color-admin-text)' }}>{Array.isArray(answer.respuesta) ? answer.respuesta.join(', ') : answer.respuesta}</span></p>
+                        ))}
+                      </td>
+                      <td className="tabular-nums max-sm:hidden">{p.telefono}</td>
+                      <td className="tabular-nums max-lg:hidden">{formatBirthday(p.fecha_nacimiento)}</td>
+                      <td className="max-xl:hidden">{p.departamento || 'Ayacucho'}</td>
+                      <td className="max-xl:hidden">{p.provincia || 'Huamanga'}</td>
+                      <td className="max-md:hidden">{p.distrito || '—'}</td>
+                      <td className="whitespace-nowrap tabular-nums max-sm:hidden">{formatBirthday(p.participacion_fecha)}<span className="note block text-xs">{new Date(p.created_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}</span></td>
+                      <td>
+                        <div className="flex justify-end">
+                          <button type="button" onClick={() => setEditing(p)} aria-label={`Editar a ${p.nombres} ${p.apellidos}`} title="Editar" className="icon-btn"><Icon name="edit" /></button>
+                          <button type="button" onClick={() => setDeleting(p)} aria-label={`Eliminar a ${p.nombres} ${p.apellidos}`} title="Eliminar" className="icon-btn icon-btn-danger"><Icon name="trash" /></button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        {filtered.length > 0 && !loadError && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-sm sm:px-5" style={{ borderColor: 'var(--color-admin-border)' }}>
+            <p className="note tabular-nums" role="status">{(firstRow + 1).toLocaleString('es-PE')} a {(firstRow + rows.length).toLocaleString('es-PE')} de {filtered.length.toLocaleString('es-PE')}</p>
+            {pageCount > 1 && <div className="flex gap-2">
+              <button type="button" onClick={() => setPage(currentPage - 1)} disabled={currentPage === 0} className="btn btn-secondary"><Icon name="back" className="h-4 w-4" />Anterior</button>
+              <button type="button" onClick={() => setPage(currentPage + 1)} disabled={currentPage === pageCount - 1} className="btn btn-secondary">Siguiente<Icon name="next" className="h-4 w-4" /></button>
+            </div>}
+          </div>
+        )}
+      </section>
 
       {editing && (
         <EditParticipant
@@ -231,9 +232,6 @@ export default function AdminParticipantes({ sorteoId, onCountChange }: { sorteo
         />
       )}
       <style>{`
-        .row-action{display:grid;place-items:center;width:34px;height:34px;border-radius:8px;color:var(--color-admin-muted);transition:background-color .15s ease,color .15s ease}
-        .row-action:hover{background:var(--color-admin-bg);color:var(--color-admin-text)}
-        .row-action-danger:hover{background:var(--color-admin-danger-bg);color:var(--color-admin-danger)}
         .participant-print-list{display:none}
         @media print{
           @page{size:A4 portrait;margin:15mm 12mm}
@@ -299,29 +297,6 @@ export default function AdminParticipantes({ sorteoId, onCountChange }: { sorteo
   );
 }
 
-function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    function onKey(event: KeyboardEvent) { if (event.key === 'Escape') onClose(); }
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
-  return (
-    <div role="presentation" onClick={onClose} className="fixed inset-0 z-[80] flex items-center justify-center bg-black/55 p-4">
-      <section role="dialog" aria-modal="true" aria-label={title} onClick={(event) => event.stopPropagation()} className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border p-6" style={{ background: 'var(--color-admin-card)', borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}>
-        <div className="mb-5 flex items-center justify-between gap-3">
-          <h2 className="font-display text-xl font-semibold">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Cerrar" className="row-action">
-            <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
-          </button>
-        </div>
-        {children}
-      </section>
-    </div>
-  );
-}
-
-const fieldStyle = { background: 'var(--color-admin-bg)', borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' };
-
 function EditParticipant({ participant, onClose, onSaved }: { participant: ParticipantRow; onClose: () => void; onSaved: (updated: ParticipantRow) => void }) {
   const [form, setForm] = useState({
     nombres: participant.nombres,
@@ -362,33 +337,33 @@ function EditParticipant({ participant, onClose, onSaved }: { participant: Parti
   }
 
   return (
-    <Dialog title="Editar participante" onClose={onClose}>
+    <Modal title="Editar participante" onClose={onClose}>
       <form onSubmit={save} className="space-y-4">
         <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block text-xs" style={{ color: 'var(--color-admin-muted)' }}>Nombres
-            <input value={form.nombres} onChange={(event) => setForm((f) => ({ ...f, nombres: event.target.value }))} className="mt-1.5 w-full rounded-lg border px-3 py-2.5 text-sm outline-none" style={fieldStyle} />
+          <label className="block text-sm font-medium">Nombres
+            <input value={form.nombres} onChange={(event) => setForm((f) => ({ ...f, nombres: event.target.value }))} className="ed-input mt-1.5 min-h-11 w-full border px-3 text-sm" />
           </label>
-          <label className="block text-xs" style={{ color: 'var(--color-admin-muted)' }}>Apellidos
-            <input value={form.apellidos} onChange={(event) => setForm((f) => ({ ...f, apellidos: event.target.value }))} className="mt-1.5 w-full rounded-lg border px-3 py-2.5 text-sm outline-none" style={fieldStyle} />
+          <label className="block text-sm font-medium">Apellidos
+            <input value={form.apellidos} onChange={(event) => setForm((f) => ({ ...f, apellidos: event.target.value }))} className="ed-input mt-1.5 min-h-11 w-full border px-3 text-sm" />
           </label>
-          <label className="block text-xs" style={{ color: 'var(--color-admin-muted)' }}>Celular (9 dígitos)
-            <input inputMode="numeric" maxLength={9} value={form.telefono} onChange={(event) => setForm((f) => ({ ...f, telefono: event.target.value.replace(/\D/g, '') }))} className="mt-1.5 w-full rounded-lg border px-3 py-2.5 text-sm outline-none tabular-nums" style={fieldStyle} />
+          <label className="block text-sm font-medium">Celular (9 dígitos)
+            <input inputMode="numeric" maxLength={9} value={form.telefono} onChange={(event) => setForm((f) => ({ ...f, telefono: event.target.value.replace(/\D/g, '') }))} className="ed-input mt-1.5 min-h-11 w-full border px-3 text-sm tabular-nums" />
           </label>
-          <BirthDateField value={form.fecha_nacimiento} onChange={(iso) => setForm((f) => ({ ...f, fecha_nacimiento: iso }))} />
-          <label className="block text-xs" style={{ color: 'var(--color-admin-muted)' }}>Distrito
-            <select value={form.distrito} onChange={(event) => setForm((f) => ({ ...f, distrito: event.target.value }))} className="mt-1.5 w-full rounded-lg border px-3 py-2.5 text-sm" style={fieldStyle}>
+          <div className="panel-birthday"><BirthDateField value={form.fecha_nacimiento} onChange={(iso) => setForm((f) => ({ ...f, fecha_nacimiento: iso }))} /></div>
+          <label className="block text-sm font-medium">Distrito
+            <select value={form.distrito} onChange={(event) => setForm((f) => ({ ...f, distrito: event.target.value }))} className="ed-input mt-1.5 min-h-11 w-full border px-3 text-sm">
               {HUAMANGA_DISTRICTS.map((district) => <option key={district} value={district}>{district}</option>)}
             </select>
           </label>
         </div>
-        <p className="text-xs" style={{ color: 'var(--color-admin-muted)' }}>Región: Ayacucho · Provincia: Huamanga</p>
-        {error && <p role="alert" className="rounded-lg px-3 py-2.5 text-sm" style={{ background: 'var(--color-admin-danger-bg)', color: 'var(--color-admin-danger)' }}>{error}</p>}
+        <p className="note text-xs">Región: Ayacucho · Provincia: Huamanga</p>
+        {error && <Notice tone="error">{error}</Notice>}
         <div className="flex justify-end gap-2 pt-1">
-          <button type="button" onClick={onClose} disabled={saving} className="rounded-lg border px-4 py-2.5 text-sm disabled:opacity-50" style={{ borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}>Cancelar</button>
-          <button type="submit" disabled={saving} className="rounded-lg px-4 py-2.5 text-sm font-semibold disabled:opacity-60" style={{ background: 'var(--color-admin-primary)', color: '#fffaf8' }}>{saving ? 'Guardando…' : 'Guardar cambios'}</button>
+          <button type="button" onClick={onClose} disabled={saving} className="btn btn-secondary">Cancelar</button>
+          <button type="submit" disabled={saving} className="btn btn-primary">{saving ? 'Guardando…' : 'Guardar cambios'}</button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 }
 
@@ -412,15 +387,15 @@ function DeleteParticipant({ participant, onClose, onDeleted }: { participant: P
   }
 
   return (
-    <Dialog title="Eliminar participante" onClose={onClose}>
+    <Modal title="Eliminar participante" onClose={onClose}>
       <div className="space-y-4 text-sm">
         <p>Vas a eliminar a <strong>{participant.nombres} {participant.apellidos}</strong> ({participant.telefono}). Se borrará su participación y sus respuestas. Esta acción no se puede deshacer.</p>
-        {error && <p role="alert" className="rounded-lg px-3 py-2.5" style={{ background: 'var(--color-admin-danger-bg)', color: 'var(--color-admin-danger)' }}>{error}</p>}
+        {error && <Notice tone="error">{error}</Notice>}
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} disabled={deleting} className="rounded-lg border px-4 py-2.5 text-sm disabled:opacity-50" style={{ borderColor: 'var(--color-admin-border)', color: 'var(--color-admin-text)' }}>Cancelar</button>
-          <button type="button" onClick={() => void remove()} disabled={deleting} className="rounded-lg px-4 py-2.5 text-sm font-semibold disabled:opacity-60" style={{ background: 'var(--color-admin-danger)', color: '#fff' }}>{deleting ? 'Eliminando…' : 'Eliminar participante'}</button>
+          <button type="button" onClick={onClose} disabled={deleting} className="btn btn-secondary">Cancelar</button>
+          <button type="button" onClick={() => void remove()} disabled={deleting} className="btn btn-danger">{deleting ? 'Eliminando…' : 'Eliminar participante'}</button>
         </div>
       </div>
-    </Dialog>
+    </Modal>
   );
 }
