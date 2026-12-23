@@ -13,7 +13,6 @@ const ICONS = {
   star: <path d="m12 4 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8L12 4Z" />,
   users: <><circle cx="9" cy="8.5" r="3.5" /><path d="M3 19.5a6 6 0 0 1 12 0" /><path d="M16 5.3a3.5 3.5 0 0 1 0 6.4M17.5 14.2a6 6 0 0 1 3.5 5.3" /></>,
   menu: <path d="M4 7h16M4 12h16M4 17h16" />,
-  panel: <><rect x="4" y="5" width="16" height="14" rx="2" /><path d="M9.5 5v14" /></>,
   back: <path d="m15 6-6 6 6 6" />,
   next: <path d="m9 6 6 6-6 6" />,
   up: <path d="m6 15 6-6 6 6" />,
